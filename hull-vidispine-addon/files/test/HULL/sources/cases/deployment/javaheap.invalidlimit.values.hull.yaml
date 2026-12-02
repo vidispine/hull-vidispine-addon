@@ -2,18 +2,22 @@
 ### The memory limit must be a Kubernetes quantity
 ################################
 hull: 
+  config:
+    specific:
+      java:
+        error: {defaultHeap: 2Gi}
   objects:
     deployment:
       main:
         pod:
           containers:
-            main:
+            heap-error:
               image:
                 registry: ""
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT!{{ include "hull.vidispine.addon.library.java.heap" (dict "PARENT_CONTEXT" (index . "$") "OBJECT_TYPE" (index . "OBJECT_TYPE") "OBJECT_INSTANCE_KEY" (index . "OBJECT_INSTANCE_KEY") "CONTAINER" "main" "SETTINGS" (dict "defaultHeap" "2Gi")) }}
+                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-error":SETTINGS:"hull.config.specific.java.error"
               resources:
                 limits:
                   memory: 8gb

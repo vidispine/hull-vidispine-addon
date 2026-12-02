@@ -1098,16 +1098,53 @@ etcssl:
 {{- $container := (index . "CONTAINER") | default "" | toString -}}
 {{- $containers := ternary "initContainers" "containers" (default false (index . "INIT_CONTAINER")) -}}
 {{- $settings := default dict (index . "SETTINGS") -}}
-{{- $where := printf "hull.objects.%s.%s.pod.%s.%s" $objectType $objectInstanceKey $containers $container -}}
+{{- if (kindIs "string" $settings) -}}
+{{- $path := $settings -}}
+{{- $settings = $parent.Values -}}
+{{- range $key := (splitList "." $path) -}}
+{{- if (and (kindIs "map" $settings) (hasKey $settings $key)) -}}
+{{- $settings = index $settings $key -}}
+{{- else -}}
+{{- $settings = "" -}}
+{{- end -}}
+{{- end -}}
+{{- if not (kindIs "map" $settings) -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: SETTINGS %s is not a dictionary in the values" $path) -}}
+{{- end -}}
+{{- end -}}
 {{- $heap := (index $settings "heap") | default "" | toString | trim -}}
 {{- $maxRamPercentage := (index $settings "maxRamPercentage") | default "" | toString | trim -}}
-{{- $containerValues := $parent.Values.hull.objects -}}
-{{- range $key := (list $objectType $objectInstanceKey "pod" $containers $container) -}}
-{{- if (and (hasKey $containerValues $key) (kindIs "map" (index $containerValues $key))) -}}
-{{- $containerValues = index $containerValues $key -}}
-{{- else -}}
-{{- $containerValues = dict -}}
+{{- $matches := list -}}
+{{- if $container -}}
+{{- range $type, $instances := $parent.Values.hull.objects -}}
+{{- if (and (kindIs "map" $instances) (or (eq $objectType "") (eq $type $objectType))) -}}
+{{- range $instanceKey, $instance := $instances -}}
+{{- if (and (kindIs "map" $instance) (not (hasPrefix "_HULL_" $instanceKey)) (or (eq $objectInstanceKey "") (eq $instanceKey $objectInstanceKey))) -}}
+{{- $pod := index $instance "pod" -}}
+{{- if (and (eq $type "cronjob") (kindIs "map" (index $instance "job"))) -}}
+{{- $pod = index (index $instance "job") "pod" -}}
 {{- end -}}
+{{- if (and (kindIs "map" $pod) (kindIs "map" (index $pod $containers)) (kindIs "map" (index (index $pod $containers) $container))) -}}
+{{- $matches = append $matches (dict "path" (printf "hull.objects.%s.%s%s.pod.%s.%s" $type $instanceKey (ternary ".job" "" (eq $type "cronjob")) $containers $container) "values" (index (index $pod $containers) $container)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $where := printf "hull.objects.%s.%s.pod.%s.%s" (default "*" $objectType) (default "*" $objectInstanceKey) $containers (default "?" $container) -}}
+{{- $containerValues := dict -}}
+{{- if (eq (len $matches) 1) -}}
+{{- $where = (first $matches).path -}}
+{{- $containerValues = (first $matches).values -}}
+{{- else if (gt (len $matches) 1) -}}
+{{- $paths := list -}}
+{{- range $match := $matches -}}
+{{- $paths = append $paths $match.path -}}
+{{- end -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: CONTAINER %s is ambiguous (%s), set OBJECT_TYPE and OBJECT_INSTANCE_KEY" $container (join ", " $paths)) -}}
+{{- else if not (or $heap $maxRamPercentage) -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: no container found at %s" $where) -}}
 {{- end -}}
 {{- $node := $containerValues -}}
 {{- range $key := (list "resources" "limits" "memory") -}}
@@ -1133,10 +1170,8 @@ etcssl:
 {{- if (hasPrefix "_HT" $limit) -}}
 {{- fail (printf "hull.vidispine.addon.library.java.heap: %s.resources.limits.memory must be a literal value, not the transformation '%s'" $where $limit) -}}
 {{- end -}}
-{{- if (and (eq $limit "") (not (and $objectType $objectInstanceKey $container)) (not (or $heap $maxRamPercentage))) -}}
-{{- fail (printf "hull.vidispine.addon.library.java.heap: OBJECT_TYPE, OBJECT_INSTANCE_KEY and CONTAINER are needed to find the memory limit, got %s" $where) -}}
-{{- end -}}
 {{- if $heapFromEnv -}}
+{{- printf "-XX:+UseContainerSupport" -}}
 {{- else if ne $heap "" -}}
 {{- $heapMi := include "hull.vidispine.addon.library.memory.mebibytes" (dict "QUANTITY" $heap "JAVA_SIZES" true "LABEL" "heap") | int64 -}}
 {{- if ne $limit "" -}}

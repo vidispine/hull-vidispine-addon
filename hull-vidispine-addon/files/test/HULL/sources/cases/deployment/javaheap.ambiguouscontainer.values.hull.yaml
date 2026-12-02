@@ -1,0 +1,27 @@
+################################ 
+### Without OBJECT_TYPE and OBJECT_INSTANCE_KEY the container key must be unique
+################################
+hull: 
+  config:
+    specific:
+      java:
+        error: {defaultHeap: 2Gi}
+  objects:
+    deployment:
+      first:
+        pod:
+          containers:
+            heap-twice:
+              image:
+                registry: ""
+                repository: my/image/repo
+              env:
+                JAVA_OPTS:
+                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-twice":SETTINGS:"hull.config.specific.java.error"
+      second:
+        pod:
+          containers:
+            heap-twice:
+              image:
+                registry: ""
+                repository: my/image/repo
