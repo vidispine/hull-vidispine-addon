@@ -33,7 +33,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-init":INIT_CONTAINER:true:SETTINGS:"hull.config.specific.java.computed"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.computed"
           containers:
             heap-8000mi:
               image:
@@ -44,7 +44,7 @@ hull:
                   value: |
                     _HT!
                       -XX:+CrashOnOutOfMemoryError
-                      {{ _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-8000mi":SETTINGS:"hull.config.specific.java.computed"/TH_ }}
+                      {{ _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.computed"/TH_ }}
                       -Dcom.example.site=VX
               resources:
                 limits:
@@ -60,7 +60,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-2gi":SETTINGS:"hull.config.specific.java.computed"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.computed"
               resources:
                 limits:
                   memory: 2Gi
@@ -73,7 +73,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-none":SETTINGS:"hull.config.specific.java.computed"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.computed"
               resources:
                 requests:
                   memory: 4Gi
@@ -86,7 +86,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-legacy":SETTINGS:"hull.config.specific.java.legacy"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.legacy"
               resources:
                 limits:
                   memory: 8Gi
@@ -99,7 +99,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT!{{ include "hull.vidispine.addon.library.java.heap" (dict "PARENT_CONTEXT" (index . "$") "OBJECT_TYPE" (index . "OBJECT_TYPE") "OBJECT_INSTANCE_KEY" (index . "OBJECT_INSTANCE_KEY") "CONTAINER" "heap-explicit" "SETTINGS" (index . "$").Values.hull.config.specific.java.explicit) }}
+                  value: _HT!{{ include "hull.vidispine.addon.library.java.heap" (dict "PARENT_CONTEXT" (index . "$") "SOURCE_PATH" (index . "SOURCE_PATH") "SETTINGS" (index . "$").Values.hull.config.specific.java.explicit) }}
               resources:
                 limits:
                   memory: 8Gi
@@ -112,7 +112,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-half":SETTINGS:"hull.config.specific.java.halfOfLimit"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.halfOfLimit"
               resources:
                 limits:
                   memory: 4600Mi
@@ -125,7 +125,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-env":SETTINGS:"hull.config.specific.java.computed"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.computed"
                 JDK_JAVA_OPTIONS:
                   value: -Xmx4800m
               resources:
@@ -140,7 +140,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:OBJECT_INSTANCE_KEY:"shared_a":CONTAINER:"heap-shared":SETTINGS:"hull.config.specific.java.computed"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.computed"
               resources:
                 limits:
                   memory: 8000Mi
@@ -153,7 +153,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:OBJECT_INSTANCE_KEY:"shared_b":CONTAINER:"heap-shared":SETTINGS:"hull.config.specific.java.computed"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.computed"
               resources:
                 limits:
                   memory: 2Gi

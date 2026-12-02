@@ -31,7 +31,7 @@ The percentages can be changed, here to exactly half of the limit.
 * Set test object to "release-name-hull-test-half_of_limit"
 * Test Object has key "spec§template§spec§containers§0§env§0§value" with value "-Xmx2300m"
 
-A container key used in several workloads is found through OBJECT_INSTANCE_KEY.
+Each call finds its own container in SOURCE_PATH, also when two workloads use the same container key.
 
 * Set test object to "release-name-hull-test-shared_a"
 * Test Object has key "spec§template§spec§containers§0§env§0§value" with value "-Xmx6000m"
@@ -49,7 +49,7 @@ A memory request alone is not a limit, so the default heap applies.
 ## Java heap from explicit settings
 * Render
 
-An explicit heap wins over the limit. Here the function is called with include and an explicit OBJECT_TYPE and OBJECT_INSTANCE_KEY.
+An explicit heap wins over the limit. Here the function is called with include instead of _HT/.
 
 * Set test object to "release-name-hull-test-explicit_heap"
 * Test Object has key "spec§template§spec§containers§0§env§0§value" with value "-Xmx3072m"
@@ -69,5 +69,5 @@ A maxRamPercentage keeps the behaviour from before the heap rule.
 * Fail to render the templates for values file "javaheap.heapnotbelowlimit.values.hull.yaml" to test execution folder because error contains "heap 8g is not below the memory limit 8Gi of hull.objects.deployment.main.pod.containers.heap-error"
 * Fail to render the templates for values file "javaheap.nodefaultheap.values.hull.yaml" to test execution folder because error contains "hull.objects.deployment.main.pod.containers.heap-error has no memory limit and SETTINGS has no defaultHeap"
 * Fail to render the templates for values file "javaheap.invalidlimit.values.hull.yaml" to test execution folder because error contains "hull.objects.deployment.main.pod.containers.heap-error.resources.limits.memory: '8gb' is not a memory size such as 8Gi or 8000Mi"
-* Fail to render the templates for values file "javaheap.ambiguouscontainer.values.hull.yaml" to test execution folder because error contains "CONTAINER heap-twice is ambiguous (hull.objects.deployment.first.pod.containers.heap-twice, hull.objects.deployment.second.pod.containers.heap-twice)"
+* Fail to render the templates for values file "javaheap.outsidecontainer.values.hull.yaml" to test execution folder because error contains "call it from a value of a container below hull.objects, with SOURCE_PATH passed on. SOURCE_PATH: 'Values.hull.objects.configmap.notacontainer.data.heap.inline'"
 * Fail to render the templates for values file "javaheap.settingsnotfound.values.hull.yaml" to test execution folder because error contains "SETTINGS hull.config.specific.java.nothere is not a dictionary in the values"

@@ -1093,10 +1093,7 @@ etcssl:
 
 {{- define "hull.vidispine.addon.library.java.heap" -}}
 {{- $parent := (index . "PARENT_CONTEXT") -}}
-{{- $objectType := (index . "OBJECT_TYPE") | default "" | toString | lower -}}
-{{- $objectInstanceKey := (index . "OBJECT_INSTANCE_KEY") | default "" | toString -}}
-{{- $container := (index . "CONTAINER") | default "" | toString -}}
-{{- $containers := ternary "initContainers" "containers" (default false (index . "INIT_CONTAINER")) -}}
+{{- $sourcePath := default list (index . "SOURCE_PATH") -}}
 {{- $settings := default dict (index . "SETTINGS") -}}
 {{- if (kindIs "string" $settings) -}}
 {{- $path := $settings -}}
@@ -1114,37 +1111,26 @@ etcssl:
 {{- end -}}
 {{- $heap := (index $settings "heap") | default "" | toString | trim -}}
 {{- $maxRamPercentage := (index $settings "maxRamPercentage") | default "" | toString | trim -}}
-{{- $matches := list -}}
-{{- if $container -}}
-{{- range $type, $instances := $parent.Values.hull.objects -}}
-{{- if (and (kindIs "map" $instances) (or (eq $objectType "") (eq $type $objectType))) -}}
-{{- range $instanceKey, $instance := $instances -}}
-{{- if (and (kindIs "map" $instance) (not (hasPrefix "_HULL_" $instanceKey)) (or (eq $objectInstanceKey "") (eq $instanceKey $objectInstanceKey))) -}}
-{{- $pod := index $instance "pod" -}}
-{{- if (and (eq $type "cronjob") (kindIs "map" (index $instance "job"))) -}}
-{{- $pod = index (index $instance "job") "pod" -}}
-{{- end -}}
-{{- if (and (kindIs "map" $pod) (kindIs "map" (index $pod $containers)) (kindIs "map" (index (index $pod $containers) $container))) -}}
-{{- $matches = append $matches (dict "path" (printf "hull.objects.%s.%s%s.pod.%s.%s" $type $instanceKey (ternary ".job" "" (eq $type "cronjob")) $containers $container) "values" (index (index $pod $containers) $container)) -}}
+{{- $containerPath := list -}}
+{{- range $i, $element := $sourcePath -}}
+{{- if (and (not $containerPath) (gt $i 1) (lt (add $i 1) (len $sourcePath)) (or (eq $element "containers") (eq $element "initContainers")) (eq (index $sourcePath (sub $i 1)) "pod")) -}}
+{{- $containerPath = slice $sourcePath 1 (add $i 2) -}}
 {{- end -}}
 {{- end -}}
+{{- if not $containerPath -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: call it from a value of a container below hull.objects, with SOURCE_PATH passed on. SOURCE_PATH: '%s'" (join "." $sourcePath)) -}}
+{{- end -}}
+{{- $where := join "." $containerPath -}}
+{{- $containerValues := $parent.Values -}}
+{{- range $key := $containerPath -}}
+{{- if (and (kindIs "map" $containerValues) (hasKey $containerValues $key)) -}}
+{{- $containerValues = index $containerValues $key -}}
+{{- else -}}
+{{- $containerValues = dict -}}
 {{- end -}}
 {{- end -}}
-{{- end -}}
-{{- end -}}
-{{- $where := printf "hull.objects.%s.%s.pod.%s.%s" (default "*" $objectType) (default "*" $objectInstanceKey) $containers (default "?" $container) -}}
-{{- $containerValues := dict -}}
-{{- if (eq (len $matches) 1) -}}
-{{- $where = (first $matches).path -}}
-{{- $containerValues = (first $matches).values -}}
-{{- else if (gt (len $matches) 1) -}}
-{{- $paths := list -}}
-{{- range $match := $matches -}}
-{{- $paths = append $paths $match.path -}}
-{{- end -}}
-{{- fail (printf "hull.vidispine.addon.library.java.heap: CONTAINER %s is ambiguous (%s), set OBJECT_TYPE and OBJECT_INSTANCE_KEY" $container (join ", " $paths)) -}}
-{{- else if not (or $heap $maxRamPercentage) -}}
-{{- fail (printf "hull.vidispine.addon.library.java.heap: no container found at %s" $where) -}}
+{{- if not (kindIs "map" $containerValues) -}}
+{{- $containerValues = dict -}}
 {{- end -}}
 {{- $node := $containerValues -}}
 {{- range $key := (list "resources" "limits" "memory") -}}

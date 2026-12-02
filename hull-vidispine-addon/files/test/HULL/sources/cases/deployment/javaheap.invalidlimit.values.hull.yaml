@@ -17,7 +17,7 @@ hull:
                 repository: my/image/repo
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"heap-error":SETTINGS:"hull.config.specific.java.error"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.error"
               resources:
                 limits:
                   memory: 8gb
