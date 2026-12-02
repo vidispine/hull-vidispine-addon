@@ -1464,9 +1464,7 @@ Parameters:
 
 _PARENT_CONTEXT_: The Helm charts global context, passed automatically by `_HT/`
 
-_CONTAINER_: The key of the container that runs the JVM
-
-_INIT_CONTAINER_: If true, _CONTAINER_ is a key below `pod.initContainers` instead of `pod.containers`
+_SOURCE_PATH_: The path of the value the function is called for. HULL provides it in `_HT/` and `_HT!` transformations, pass it on with `SOURCE_PATH:(index . "SOURCE_PATH")`. The function takes the container from this path, so the call names no container that could differ from the one it is in.
 
 _SETTINGS_: The dotted path of a dictionary in the values, e.g. `"hull.config.specific.components.vidicore.custom.java"`, or the dictionary itself. It holds the heap settings:
 
@@ -1476,8 +1474,6 @@ _SETTINGS_: The dotted path of a dictionary in the values, e.g. `"hull.config.sp
 - `nativeReserve`: memory kept free for everything outside the heap, such as metaspace, threads, code cache, direct buffers and malloc (default `1Gi`)
 - `maxHeapPercentage`: upper bound of the heap in percent of the memory limit (default `75`)
 - `minHeapPercentage`: lower bound of the heap in percent of the memory limit (default `50`)
-
-_OBJECT_TYPE_ and _OBJECT_INSTANCE_KEY_: Optional. Without them, _CONTAINER_ is looked up in all workloads below `hull.objects`. They are needed only when the same container key is used in several workloads. In a `_HT!` transformation the current workload is `(index . "OBJECT_TYPE")` and `(index . "OBJECT_INSTANCE_KEY")`.
 
 Usage:
 
@@ -1493,7 +1489,7 @@ A percentage alone does not work well: without a memory limit the JVM sizes its 
 
 The result is in whole MiB (`-Xmx<n>m`), rounded down. The memory limit is read as a Kubernetes quantity (`8Gi`, `8000Mi`, `8G`, `8589934592`). `heap`, `defaultHeap` and `nativeReserve` also accept JVM sizes such as `4g` or `512m`, read the way the JVM reads them (`4g` is 4 GiB).
 
-Rendering fails when the container is not found or its key is ambiguous, when _SETTINGS_ is not a dictionary, when `heap` is not below the container's memory limit, when there is neither a limit nor a `defaultHeap`, when a size can't be read, and when the memory limit is itself a HULL transformation (it is read before the transformations below the container are resolved). The limit is read from the container's own `resources` only. A container or limit that comes from `_HULL_OBJECT_TYPE_DEFAULT_`, from `sources` or from a LimitRange in the namespace is not seen.
+Rendering fails when the function is not called from a value of a container below `hull.objects` (`pod.containers` or `pod.initContainers` of a workload, for a cronjob below `job`), when _SETTINGS_ is not a dictionary, when `heap` is not below the container's memory limit, when there is neither a limit nor a `defaultHeap`, when a size can't be read, and when the memory limit is itself a HULL transformation (it is read before the transformations below the container are resolved). The limit is read from the container's own `resources` only. A limit that comes from `_HULL_OBJECT_TYPE_DEFAULT_`, from `sources` or from a LimitRange in the namespace is not seen.
 
 Example:
 
@@ -1517,7 +1513,7 @@ hull:
             vidicore:
               env:
                 JAVA_OPTS:
-                  value: _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"vidicore":SETTINGS:"hull.config.specific.components.vidicore.custom.java"
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"
 ```
 
 To combine it with other options, embed the `_HT/` call in a `_HT!` transformation and end it with `/TH_`. Put each embedded `_HT/` call on a line of its own: HULL takes everything up to the last `/TH_` of a line as one call.
@@ -1527,7 +1523,7 @@ To combine it with other options, embed the `_HT/` call in a `_HT!` transformati
                   value: |
                     _HT!
                       -XX:+CrashOnOutOfMemoryError
-                      {{ _HT/hull.vidispine.addon.library.java.heap:CONTAINER:"vidicore":SETTINGS:"hull.config.specific.components.vidicore.custom.java"/TH_ }}
+                      {{ _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"/TH_ }}
                       -Dcom.vidispine.site=VX
 ```
 
