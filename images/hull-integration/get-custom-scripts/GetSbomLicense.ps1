@@ -3,31 +3,40 @@ $licenseDirectory = "/oci_license"
 $downloadDirectory = "$($licenseDirectory)/download"
 $docDirectory = "$($licenseDirectory)/extracted"
 $errorMessage = ""
-$oci_server = $entity._oci_endpoint_.server
-$oci_username = $entity._oci_endpoint_.username
-$oci_password = $entity._oci_endpoint_.password
+# hull.config.general.data.installation.config.licenses.ignoreMissing (default false): a license that
+# cannot be retrieved fails the installation, so that no chart version is rolled out without one
+# unnoticed. Test systems that run builds produced without a license set it to true; such a license
+# is then skipped with a log line instead.
+$ignoreMissingLicense = "$($this._config.config.licenses.ignoreMissing)" -eq "true"
+$failNote = "Failing, so that no chart version is installed without its license (on a test system, hull.config.general.data.installation.config.licenses.ignoreMissing: true skips it)."
+$skipNote = "Continuing without the license, since hull.config.general.data.installation.config.licenses.ignoreMissing is true."
 
-# Log in to OCI
-if ([String]::IsNullOrWhitespace($oci_server))
+# Log in to OCI with the hull-install Job's OCI_REGISTRY_* variables (its auth Secret, built from
+# the chart's registry objects). Not from the entity: the entity is part of installation.yaml, a
+# ConfigMap since 1.35 that the view role can read.
+if (-not ($env:OCI_REGISTRY_SERVER -and $env:OCI_REGISTRY_USERNAME -and $env:OCI_REGISTRY_PASSWORD))
 {
-  $infoMessage = "~~~ SBOM: Did not find OCI registry server name in configuration, checking for environment variables..."  
-  $this.WriteLog($infoMessage)
-  if ($env:OCI_REGISTRY_SERVER -and $env:OCI_REGISTRY_USERNAME -and $env:OCI_REGISTRY_PASSWORD)  {
-    $oci_server = $env:OCI_REGISTRY_SERVER
-    $oci_username = $env:OCI_REGISTRY_USERNAME
-    $oci_password = $env:OCI_REGISTRY_PASSWORD
-    $this.WriteLog("~~~ SBOM: Found OCI registry server information in environment variables, using it for login")
-  }
-  else
+  $errorMessage = "~~~ SBOM: OCI_REGISTRY_SERVER, OCI_REGISTRY_USERNAME and OCI_REGISTRY_PASSWORD are not all set! Cannot log in to OCI registry, cannot retrieve license information. Provide them in the hull-install Job's environment (the auth Secret sets them when the chart has a registry object)."
+  if ($ignoreMissingLicense)
   {
-    $errorMessage = "~~~ SBOM: Did not find OCI registry server name in configuration or environment variables! Cannot log in to OCI registry, cannot retrieve license information. Please provide OCI registry credentials either via configuration or environment variables!"
-    $this.WriteError($errorMessage)
-    return @{ "statusCode" = 500; "errorMessage" = $errorMessage } | ConvertTo-Json
+    $this.WriteLog("$($errorMessage) $($skipNote)")
+    return @{ "statusCode" = 200 } | ConvertTo-Json
   }
+  $errorMessage = "$($errorMessage) $($failNote)"
+  $this.WriteError($errorMessage)
+  return @{ "statusCode" = 500; "errorMessage" = $errorMessage } | ConvertTo-Json
 }
-$this.WriteLog("~~~ SBOM: Logging in to $($oci_server)")
-oras login $oci_server --username $oci_username --password $oci_password
-$this.WriteLog("~~~ SBOM: Logged in to $($oci_server)")
+$oci_server = $env:OCI_REGISTRY_SERVER
+$oci_username = $env:OCI_REGISTRY_USERNAME
+$oci_password = $env:OCI_REGISTRY_PASSWORD
+# `oras login` takes a bare registry HOST and rejects a reference that includes a repository path
+# (e.g. an ECR endpoint with a version prefix like "<acct>.dkr.ecr.<region>.amazonaws.com/26.1" ->
+# "invalid reference: invalid registry"). Log in to the host only; $oci_server (which may carry the
+# path) is still used to build the artifact reference below, so `oras discover` targets the right repo.
+$oci_login_host = $oci_server.Split("/")[0]
+$this.WriteLog("~~~ SBOM: Logging in to $($oci_login_host)")
+oras login $oci_login_host --username $oci_username --password $oci_password
+$this.WriteLog("~~~ SBOM: Logged in to $($oci_login_host)")
 
 foreach($chartInfo in $entity._helm_charts_) 
 {
@@ -49,30 +58,56 @@ foreach($chartInfo in $entity._helm_charts_)
     
     if (-not [bool]$discoverJson.PSObject.Properties['referrers'])
     {
-      $errorMessage = "~~~ SBOM: Referrers field for $($rootArtifact) does not exist! Skipping license upload ..."
+      $errorMessage = "~~~ SBOM: No license found for $($rootArtifact): the discover result has no referrers field."
+      if ($ignoreMissingLicense)
+      {
+        $this.WriteLog("$($errorMessage) $($skipNote)")
+        continue
+      }
+      $errorMessage = "$($errorMessage) $($failNote)"
       $this.WriteError($errorMessage)
       return @{ "statusCode" = 500; "errorMessage" = $errorMessage } | ConvertTo-Json
     }
 
     if (($discoverJson.referrers | Measure-Object).Count -eq 0)
     {
-      $errorMessage = "~~~ SBOM: Referrers field for $($rootArtifact) has zero elements! Skipping license upload ..."
+      $errorMessage = "~~~ SBOM: No license found for $($rootArtifact): no 'mend/sbom' artifact refers to it."
+      if ($ignoreMissingLicense)
+      {
+        $this.WriteLog("$($errorMessage) $($skipNote)")
+        continue
+      }
+      $errorMessage = "$($errorMessage) $($failNote)"
       $this.WriteError($errorMessage)
       return @{ "statusCode" = 500; "errorMessage" = $errorMessage } | ConvertTo-Json                                
     }
     else
     {
-      if (($discoverJson.referrers | Measure-Object ).Count -gt 1)
+      $referrers = @($discoverJson.referrers)
+      $referrer = $referrers[0]
+      if ($referrers.Count -gt 1)
       {
-        $errorMessage = "~~~ SBOM: Referrers field for $($rootArtifact) has more than one element! Only considering first element ..."
-        $this.WriteError($errorMessage)
-        return @{ "statusCode" = 500; "errorMessage" = $errorMessage } | ConvertTo-Json
+        # A chart version that was scanned more than once carries one SBOM per scan. That is
+        # not an error: use the newest, by its creation annotation, and carry on. This branch
+        # used to return statusCode 500 while its message claimed to use the first element,
+        # which failed the whole license job for every chart after it.
+        # ConvertFrom-Json already turns the RFC 3339 annotation into a DateTime; sorting its
+        # string form would compare locale-formatted dates. A referrer without the annotation,
+        # or with one that is not a valid date, sorts last.
+        $referrer = $referrers | Sort-Object -Property {
+          $created = $_.annotations.'org.opencontainers.image.created'
+          $parsed = [datetime]::MinValue
+          if ($created -is [datetime]) { $created.ToUniversalTime() }
+          elseif ($created -and [datetime]::TryParse([string]$created, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$parsed)) { $parsed }
+          else { [datetime]::MinValue }
+        } -Descending | Select-Object -First 1
+        $this.WriteLog("~~~ SBOM: Referrers field for $($rootArtifact) has $($referrers.Count) elements, using the newest: $($referrer.digest) created $($referrer.annotations.'org.opencontainers.image.created')")
       }
 
       # Download Artifacts
       New-Item -ItemType Directory -Path $downloadDirectory
-      $pullCommand = "oras pull -o $downloadDirectory $rootArtifact@$($discoverJson.referrers[0].digest)"
-      $pull = (oras pull -o $downloadDirectory $rootArtifact@$($discoverJson.referrers[0].digest)) -join "`n"
+      $pullCommand = "oras pull -o $downloadDirectory $rootArtifact@$($referrer.digest)"
+      $pull = (oras pull -o $downloadDirectory $rootArtifact@$($referrer.digest)) -join "`n"
       $pullExitCode = $LASTEXITCODE
       $this.WriteLog("~~~ SBOM: oras pull Exit Code: $($pullExitCode)")
 
@@ -85,6 +120,13 @@ foreach($chartInfo in $entity._helm_charts_)
       else
       {
         $errorMessage = "~~~ SBOM: $($pullCommand) failed!"
+        if ($ignoreMissingLicense)
+        {
+          $this.WriteLog("$($errorMessage) $($skipNote)")
+          Remove-Item -Recurse -Force -Path $downloadDirectory -ErrorAction SilentlyContinue
+          continue
+        }
+        $errorMessage = "$($errorMessage) $($failNote)"
         $this.WriteError($errorMessage)
         return @{ "statusCode" = 500; "errorMessage" = $errorMessage } | ConvertTo-Json
       }
@@ -93,6 +135,12 @@ foreach($chartInfo in $entity._helm_charts_)
   else
   {
     $errorMessage = "~~~ SBOM: $($discoverCommand) failed!"
+    if ($ignoreMissingLicense)
+    {
+      $this.WriteLog("$($errorMessage) $($skipNote)")
+      continue
+    }
+    $errorMessage = "$($errorMessage) $($failNote)"
     $this.WriteError($errorMessage)
     return @{ "statusCode" = 500; "errorMessage" = $errorMessage } | ConvertTo-Json
   }

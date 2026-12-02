@@ -1,0 +1,23 @@
+################################ 
+### An explicit heap must be below the memory limit
+################################
+hull: 
+  config:
+    specific:
+      java:
+        error: {heap: 8g}
+  objects:
+    deployment:
+      main:
+        pod:
+          containers:
+            heap-error:
+              image:
+                registry: ""
+                repository: my/image/repo
+              env:
+                JAVA_OPTS:
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.error"
+              resources:
+                limits:
+                  memory: 8Gi
