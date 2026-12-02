@@ -24,6 +24,50 @@ hull:
           minHeapPercentage: 50
   objects:
     deployment:
+      # The Deployments of the basic suite get a container, or their pod spec fails
+      # validation with HULL before 1.37, which renders it with a serviceAccountName.
+      static_name:
+        pod:
+          containers:
+            main:
+              image:
+                registry: ""
+                repository: my/image/repo
+      metadata_merge:
+        pod:
+          containers:
+            main:
+              image:
+                registry: ""
+                repository: my/image/repo
+      metadata_overwrite:
+        pod:
+          containers:
+            main:
+              image:
+                registry: ""
+                repository: my/image/repo
+      enabled_transform:
+        pod:
+          containers:
+            main:
+              image:
+                registry: ""
+                repository: my/image/repo
+      enabled_transform_dict:
+        pod:
+          containers:
+            main:
+              image:
+                registry: ""
+                repository: my/image/repo
+      enabled_transform_tpl_if:
+        pod:
+          containers:
+            main:
+              image:
+                registry: ""
+                repository: my/image/repo
       limit_8000mi:
         pod:
           initContainers:
