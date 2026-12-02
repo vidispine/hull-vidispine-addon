@@ -1094,6 +1094,9 @@ etcssl:
 {{- define "hull.vidispine.addon.library.java.heap" -}}
 {{- $parent := (index . "PARENT_CONTEXT") -}}
 {{- $sourcePath := default list (index . "SOURCE_PATH") -}}
+{{- if (and $sourcePath (eq (first $sourcePath | toString) "Values")) -}}
+{{- $sourcePath = rest $sourcePath -}}
+{{- end -}}
 {{- $settings := default dict (index . "SETTINGS") -}}
 {{- if (kindIs "string" $settings) -}}
 {{- $path := $settings -}}
@@ -1113,8 +1116,8 @@ etcssl:
 {{- $maxRamPercentage := (index $settings "maxRamPercentage") | default "" | toString | trim -}}
 {{- $containerPath := list -}}
 {{- range $i, $element := $sourcePath -}}
-{{- if (and (not $containerPath) (gt $i 1) (lt (add $i 1) (len $sourcePath)) (or (eq $element "containers") (eq $element "initContainers")) (eq (index $sourcePath (sub $i 1)) "pod")) -}}
-{{- $containerPath = slice $sourcePath 1 (add $i 2) -}}
+{{- if (and (not $containerPath) (gt $i 0) (lt (add $i 1) (len $sourcePath)) (or (eq $element "containers") (eq $element "initContainers")) (eq (index $sourcePath (sub $i 1)) "pod")) -}}
+{{- $containerPath = slice $sourcePath 0 (add $i 2) -}}
 {{- end -}}
 {{- end -}}
 {{- if not $containerPath -}}
