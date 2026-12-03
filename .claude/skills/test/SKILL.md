@@ -67,7 +67,8 @@ gauge run specs/job.spec           # one spec
 `Installer.ps1` and `GetSbomLicense.ps1` have no automated tests. Exercise the changed path with
 `pwsh` against a mock HTTP endpoint (or a real system) and list what ran in the PR. In a cluster,
 `hull.config.general.data.installation.config.debug.debugInstallerScript: true` runs the script from the
-`hull-install` ConfigMap, so you can try an edit without building an image. `docker buildx build
+`hull-install` ConfigMap. First copy `images/hull-integration/Installer.ps1` into its `Installer.ps1` inline
+placeholder, then edit that entry without rebuilding the image. `docker buildx build
 --file images/hull-integration/Dockerfile images/hull-integration` checks the image builds, as the gated
 pipeline does.
 
