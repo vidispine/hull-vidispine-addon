@@ -66,6 +66,15 @@ entries:
     version: 1.37.0
   - apiVersion: v2
     appVersion: "1.36"
+    created: "2026-12-04T14:17:28.06815583Z"
+    description: hull-vidispine-addon
+    digest: 8fbac3918d08e7f1363c4c38ba668fc84f1df10baabc1406a2fed8a9b6cbb05c
+    name: hull-vidispine-addon
+    urls:
+    - https://github.com/vidispine/hull-vidispine-addon/releases/download/hull-vidispine-addon-1.36.7/hull-vidispine-addon-1.36.7.tgz
+    version: 1.36.7
+  - apiVersion: v2
+    appVersion: "1.36"
     created: "2026-11-25T20:12:28.96016944Z"
     description: hull-vidispine-addon
     digest: 82b4c139c7bc37da8b514a4ea1cb12a94f9d59495df65990e86c522a5937ae75
@@ -1450,4 +1459,4 @@ entries:
     urls:
     - https://github.com/vidispine/hull-vidispine-addon/releases/download/hull-vidispine-addon-1.21.0/hull-vidispine-addon-1.21.0.tgz
     version: 1.21.0
-generated: "2026-12-04T14:01:20.281054021Z"
+generated: "2026-12-04T14:17:28.06879414Z"
