@@ -1241,6 +1241,8 @@ _COMPONENT_: The `component` to create an env section for
 
 _FROM_SECRETS_: Optionally define addtional env vars from secrets keys
 
+_FROM_CONFIGMAPS_: Optionally define additional env vars from ConfigMap keys
+
 Usage:
 
 This function renders the `env` section of a pod in a standardized form that is used by VidiFlow agents mostly. Each VidiFlow agent expects a standard number of environment variables to work as demanded, those are always:
@@ -1458,6 +1460,99 @@ Usage:
 
 Returns a path constructed from `systemType`/`FILE` so a particular file for the given system.
 
+### hull.vidispine.addon.library.java.heap
+
+Parameters:
+
+_PARENT_CONTEXT_: The Helm charts global context, passed automatically by `_HT/`
+
+_SOURCE_PATH_: The path of the value the function is called for. HULL provides it in `_HT/` and `_HT!` transformations, pass it on with `SOURCE_PATH:(index . "SOURCE_PATH")`. The function takes the container from this path, so the call names no container that could differ from the one it is in.
+
+_SETTINGS_: The dotted path of a dictionary in the values, e.g. `"hull.config.specific.components.vidicore.custom.java"`, or the dictionary itself. It holds the heap settings:
+
+- `heap`: a fixed maximum heap
+- `maxRamPercentage`: a percentage of the memory the JVM sees, the way heaps were sized before this function
+- `defaultHeap`: the heap when the container has no memory limit
+- `nativeReserve`: memory kept free for everything outside the heap, such as metaspace, threads, code cache, direct buffers and malloc (default `1Gi`)
+- `maxHeapPercentage`: upper bound of the heap in percent of the memory limit (default `75`)
+- `minHeapPercentage`: lower bound of the heap in percent of the memory limit (default `50`)
+
+Usage:
+
+Returns the option that sets the maximum heap of a JVM, to be used in `JAVA_OPTS` or a similar variable. The first rule that applies wins:
+
+1. The container's `env` already sets the heap in `JDK_JAVA_OPTIONS` or `JAVA_TOOL_OPTIONS`, with `-Xmx`, `-XX:MaxHeapSize=`, `-XX:MaxRAMPercentage=` or `-XX:MaxRAM=`: `-XX:+UseContainerSupport`, the JVM's default, so that setting stays in effect. The JVM reads both variables before the command line, so an `-Xmx` from this function would override them.
+2. `heap` is set: `-Xmx` with that size.
+3. `maxRamPercentage` is set: `-XX:MaxRAMPercentage=<value>`. The JVM then sizes the heap from the container's memory limit or, without one, from the memory of the node.
+4. The container has `resources.limits.memory`: `-Xmx` with the limit minus `nativeReserve`, but at most `maxHeapPercentage` and at least `minHeapPercentage` of the limit.
+5. Otherwise: `-Xmx` with `defaultHeap`.
+
+A percentage alone does not work well: without a memory limit the JVM sizes its heap from the whole node, and with a limit it ignores that the memory outside the heap does not grow with the limit. JDKs before 17.0.20 additionally don't see the container's limit on cgroup v2 nodes with kernel 7.0. An explicit `-Xmx` behaves the same with every JDK.
+
+The result is in whole MiB (`-Xmx<n>m`), rounded down. The memory limit is read as a Kubernetes quantity (`8Gi`, `8000Mi`, `8G`, `8589934592`). `heap`, `defaultHeap` and `nativeReserve` also accept JVM sizes such as `4g` or `512m`, read the way the JVM reads them (`4g` is 4 GiB).
+
+Rendering fails when the function is not called from a value of a container below `hull.objects` (`pod.containers` or `pod.initContainers` of a workload, for a cronjob below `job`), when _SETTINGS_ is not a dictionary, when `heap` is not below the container's memory limit, when there is neither a limit nor a `defaultHeap`, when a size can't be read, and when the memory limit is itself a HULL transformation (it is read before the transformations below the container are resolved). The limit is read from the container's own `resources` only. A limit that comes from `_HULL_OBJECT_TYPE_DEFAULT_`, from `sources` or from a LimitRange in the namespace is not seen.
+
+Example:
+
+When the heap option is the whole value, call the function with `_HT/`:
+
+```yaml
+hull:
+  config:
+    specific:
+      components:
+        vidicore:
+          custom:
+            java:
+              defaultHeap: 6Gi
+              nativeReserve: 1536Mi
+  objects:
+    statefulset:
+      vidicore:
+        pod:
+          containers:
+            vidicore:
+              env:
+                JAVA_OPTS:
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"
+```
+
+To combine it with other options, embed the `_HT/` call in a `_HT!` transformation and end it with `/TH_`. Put each embedded `_HT/` call on a line of its own: HULL takes everything up to the last `/TH_` of a line as one call.
+
+```yaml
+                JAVA_OPTS:
+                  value: |
+                    _HT!
+                      -XX:+CrashOnOutOfMemoryError
+                      {{ _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"/TH_ }}
+                      -Dcom.vidispine.site=VX
+```
+
+For `resources.limits.memory` of the `vidicore` container this gives:
+
+- `8000Mi` --> `-XX:+CrashOnOutOfMemoryError -Xmx6000m -Dcom.vidispine.site=VX` (8000 - 1536 = 6464, capped at 75 % of the limit)
+- `2Gi` --> `-XX:+CrashOnOutOfMemoryError -Xmx1024m -Dcom.vidispine.site=VX` (2048 - 1536 = 512, raised to 50 % of the limit)
+- no limit --> `-XX:+CrashOnOutOfMemoryError -Xmx6144m -Dcom.vidispine.site=VX` (`defaultHeap`)
+
+
+
+### hull.vidispine.addon.library.memory.mebibytes
+
+Parameters:
+
+_QUANTITY_: A memory size
+
+_JAVA_SIZES_: If true, JVM sizes such as `4g` or `512m` are accepted too
+
+_LABEL_: The name of the setting, used in the error message
+
+Usage:
+
+Returns the size in whole MiB, rounded down. Kubernetes quantities with binary (`Ki` to `Ei`) or decimal (`k` to `E`) suffixes, with an exponent or as plain bytes are understood. Rendering fails for anything else. That includes `512m`, which Kubernetes would read as 0.512 bytes, unless _JAVA_SIZES_ is true.
+
+
+
 # Test Pipeline _azure-pipelines-gated.yml_
 
 *Note: This is not a full documentation, only a note on what I found and how to resolve some issues.*
@@ -1469,6 +1564,7 @@ The test pipeline installs the _Gauge_ test tool and runs tests against various 
 1. Download and execute a script, which will select and update a proper Gauge version.
 2. The script installs Gauge.
 3. Gauge is started for each Helm version and runs the tests.
+4. Test build an image from the _images/hull-integration/Dockerfile_.
 
 ## Troubleshooting
 
@@ -1531,15 +1627,16 @@ Docker SBOMs are per image and in machine-readable SPDX format. We have no use f
 # Update with Mend Renovate
 
 This repo contains a GitHub workflow (similar to Azure DevOps pipeline) to update the Docker images and versions installed in a _Dockerfile_ build.  
-Renovate currently has all managers enabled by default, so any match might trigger an update. Only major version updates are blocked.
+Renovate currently has all managers enabled by default, so any match might trigger an update. Only _major_ version updates are globally blocked; individual configurations may block _minor_ and limit updates to _patch_ versions.
 
 Files:
 - _.github\workflows\renovate.yml_ - The GitHub workflow.
 - _renovate.json_ - The Renovate configuration.
+- _hull-vidispine-addon.yaml_ - contains versions of tool images with annotation comments for Renovate.
 
-A _schedule:_ entry with a crontab specifies automated runs. Currently: 3AM UTC, Monday to Friday.
+A _schedule:_ entry with a crontab specifies automated runs. Currently: 2:37AM UTC, Monday to Friday.
 
-Main parts of the _renovate.json_ configuration are the _packageRules_ and _customManagers_.
+Main parts of the _renovate.json_ configuration are the _packageRules_ and _customManagers_. Some configuration values are set or created programmatically in the workflow file _renovate.yml_ (like pipeline in Azure DevOps), then submitted to Renovate as _env:_ variables.
 
 _packageRules_ with a setting _"enabled": false_ are typically used to block undesirable auto-updates, such as _major_ versions.
 
@@ -1571,9 +1668,25 @@ As of now, only simple read access is needed for the _cr.vidinet.net_ registry.
 
 ## Renovate and CI Checks, Automerge
 
-The current configuration only runs without CI checks (like gated builds) and creates pull requests for manual approval and merge. 
+- Scheduled runs: one pull request per base branch, auto-merged after the CI checks, without manual review if it only touches the usual update files. Base branches: *SCHEDULED_BASE_BRANCHES* in _renovate.yml_.
+- Manual runs: The default configuration creates pull requests for manual approval and merge. It only targets the default branch, if not configured otherwise. 
 
-To enable starting CI checks or automerge, enable an app token, as already pre-implemented in comments in the _renovate.yml_!
+CI checks or automerge require an app token, as it is created in _renovate.yml_!
+
+## Allowed File Changes
+
+Only PRs that change nothing but these files are approved and merged automatically (_ALLOWED_ in the _approve_ job of _renovate.yml_). Renovate scans all files that aren't excluded, so other changes are possible; they need a manual review. If needed, add files that can receive legitimate updates, and remove files that no longer do.
+
+Currently (relative paths):
+- _.github/workflows/renovate.yml_ - Versions of GitHub actions in the workflow.
+- _images/hull-integration/Dockerfile_ - Ubuntu base image, PowerShell and ORAS versions.
+- _hull-vidispine-addon/hull-vidispine-addon.yaml_ - Versions of tool images (currently only our own, _cr.vidinet.net_).
+
+Automatic approval for automerge only if every commit is authored by the Renovate app's bot account and signed by GitHub, and the approval is bound to the checked _head_ commit. A later push removes it (Rule "Dismiss stale approvals on push" must be set in the GitHub ruleset). 
+
+## Ignored Test Folders
+
+File paths under any _files/test/_ directory structure are marked as ignored through the _ignorePaths_ setting. They require manual updates (Dockerfile and Python code).
 
 ## Default Settings
 
@@ -1581,9 +1694,11 @@ The setting _"extends": ["config:recommended"]_ adds a default configuration, de
 
 See also: https://docs.renovatebot.com/presets-config/
 
-## Ignored Test Folders
+## Default _minimumReleaseAge_
 
-File paths under any _files/test/_ directory structure are marked as ignored through the _ignorePaths_ setting. They require manual updates (Dockerfile and Python code).
+To prevent supply chain attacks, the Renovate setting _minimumReleaseAge_ has a default value like _2 days_. There will be no updates to new versions, which have been published less than 2 days ago.
+
+Our own Docker images, from _cr.vidinet.net_, have no _minimumReleaseAge_. These are themselved updated by Renovate with a time buffer and do not need an additional time buffer here.
 
 ## Docker Images
 
