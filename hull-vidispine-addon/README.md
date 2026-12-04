@@ -1241,6 +1241,8 @@ _COMPONENT_: The `component` to create an env section for
 
 _FROM_SECRETS_: Optionally define addtional env vars from secrets keys
 
+_FROM_CONFIGMAPS_: Optionally define additional env vars from ConfigMap keys
+
 Usage:
 
 This function renders the `env` section of a pod in a standardized form that is used by VidiFlow agents mostly. Each VidiFlow agent expects a standard number of environment variables to work as demanded, those are always:
@@ -1457,6 +1459,99 @@ _FORCE_SUBFOLDER_: If true, a subfolder must be present in the path to be return
 Usage:
 
 Returns a path constructed from `systemType`/`FILE` so a particular file for the given system.
+
+### hull.vidispine.addon.library.java.heap
+
+Parameters:
+
+_PARENT_CONTEXT_: The Helm charts global context, passed automatically by `_HT/`
+
+_SOURCE_PATH_: The path of the value the function is called for. HULL provides it in `_HT/` and `_HT!` transformations, pass it on with `SOURCE_PATH:(index . "SOURCE_PATH")`. The function takes the container from this path, so the call names no container that could differ from the one it is in.
+
+_SETTINGS_: The dotted path of a dictionary in the values, e.g. `"hull.config.specific.components.vidicore.custom.java"`, or the dictionary itself. It holds the heap settings:
+
+- `heap`: a fixed maximum heap
+- `maxRamPercentage`: a percentage of the memory the JVM sees, the way heaps were sized before this function
+- `defaultHeap`: the heap when the container has no memory limit
+- `nativeReserve`: memory kept free for everything outside the heap, such as metaspace, threads, code cache, direct buffers and malloc (default `1Gi`)
+- `maxHeapPercentage`: upper bound of the heap in percent of the memory limit (default `75`)
+- `minHeapPercentage`: lower bound of the heap in percent of the memory limit (default `50`)
+
+Usage:
+
+Returns the option that sets the maximum heap of a JVM, to be used in `JAVA_OPTS` or a similar variable. The first rule that applies wins:
+
+1. The container's `env` already sets the heap in `JDK_JAVA_OPTIONS` or `JAVA_TOOL_OPTIONS`, with `-Xmx`, `-XX:MaxHeapSize=`, `-XX:MaxRAMPercentage=` or `-XX:MaxRAM=`: `-XX:+UseContainerSupport`, the JVM's default, so that setting stays in effect. The JVM reads both variables before the command line, so an `-Xmx` from this function would override them.
+2. `heap` is set: `-Xmx` with that size.
+3. `maxRamPercentage` is set: `-XX:MaxRAMPercentage=<value>`. The JVM then sizes the heap from the container's memory limit or, without one, from the memory of the node.
+4. The container has `resources.limits.memory`: `-Xmx` with the limit minus `nativeReserve`, but at most `maxHeapPercentage` and at least `minHeapPercentage` of the limit.
+5. Otherwise: `-Xmx` with `defaultHeap`.
+
+A percentage alone does not work well: without a memory limit the JVM sizes its heap from the whole node, and with a limit it ignores that the memory outside the heap does not grow with the limit. JDKs before 17.0.20 additionally don't see the container's limit on cgroup v2 nodes with kernel 7.0. An explicit `-Xmx` behaves the same with every JDK.
+
+The result is in whole MiB (`-Xmx<n>m`), rounded down. The memory limit is read as a Kubernetes quantity (`8Gi`, `8000Mi`, `8G`, `8589934592`). `heap`, `defaultHeap` and `nativeReserve` also accept JVM sizes such as `4g` or `512m`, read the way the JVM reads them (`4g` is 4 GiB).
+
+Rendering fails when the function is not called from a value of a container below `hull.objects` (`pod.containers` or `pod.initContainers` of a workload, for a cronjob below `job`), when _SETTINGS_ is not a dictionary, when `heap` is not below the container's memory limit, when there is neither a limit nor a `defaultHeap`, when a size can't be read, and when the memory limit is itself a HULL transformation (it is read before the transformations below the container are resolved). The limit is read from the container's own `resources` only. A limit that comes from `_HULL_OBJECT_TYPE_DEFAULT_`, from `sources` or from a LimitRange in the namespace is not seen.
+
+Example:
+
+When the heap option is the whole value, call the function with `_HT/`:
+
+```yaml
+hull:
+  config:
+    specific:
+      components:
+        vidicore:
+          custom:
+            java:
+              defaultHeap: 6Gi
+              nativeReserve: 1536Mi
+  objects:
+    statefulset:
+      vidicore:
+        pod:
+          containers:
+            vidicore:
+              env:
+                JAVA_OPTS:
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"
+```
+
+To combine it with other options, embed the `_HT/` call in a `_HT!` transformation and end it with `/TH_`. Put each embedded `_HT/` call on a line of its own: HULL takes everything up to the last `/TH_` of a line as one call.
+
+```yaml
+                JAVA_OPTS:
+                  value: |
+                    _HT!
+                      -XX:+CrashOnOutOfMemoryError
+                      {{ _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"/TH_ }}
+                      -Dcom.vidispine.site=VX
+```
+
+For `resources.limits.memory` of the `vidicore` container this gives:
+
+- `8000Mi` --> `-XX:+CrashOnOutOfMemoryError -Xmx6000m -Dcom.vidispine.site=VX` (8000 - 1536 = 6464, capped at 75 % of the limit)
+- `2Gi` --> `-XX:+CrashOnOutOfMemoryError -Xmx1024m -Dcom.vidispine.site=VX` (2048 - 1536 = 512, raised to 50 % of the limit)
+- no limit --> `-XX:+CrashOnOutOfMemoryError -Xmx6144m -Dcom.vidispine.site=VX` (`defaultHeap`)
+
+
+
+### hull.vidispine.addon.library.memory.mebibytes
+
+Parameters:
+
+_QUANTITY_: A memory size
+
+_JAVA_SIZES_: If true, JVM sizes such as `4g` or `512m` are accepted too
+
+_LABEL_: The name of the setting, used in the error message
+
+Usage:
+
+Returns the size in whole MiB, rounded down. Kubernetes quantities with binary (`Ki` to `Ei`) or decimal (`k` to `E`) suffixes, with an exponent or as plain bytes are understood. Rendering fails for anything else. That includes `512m`, which Kubernetes would read as 0.512 bytes, unless _JAVA_SIZES_ is true.
+
+
 
 # Test Pipeline _azure-pipelines-gated.yml_
 
