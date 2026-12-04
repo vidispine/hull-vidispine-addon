@@ -1,0 +1,72 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "ignorePaths": ["**/files/test/**"],
+  "minimumReleaseAge": "2 days",
+  "packageRules": [
+    {
+      "description": "Base image 'ubuntu': stay on the noble (24.04) LTS tag with date and optional incremental number, pin it by digest, expecting exactly one digest per tag.",
+      "matchDepNames": ["ubuntu"],
+      "versioning": "ubuntu",
+      "pinDigests": true
+    },
+    {
+      "description": "GitHub Actions updates in workflow file(s) in .github/workflows/*. Pin version digests. Requires Workflows: write permission; set false if you don't want that!",
+      "matchManagers": ["github-actions"],
+      "enabled": true,
+      "pinDigests": true
+    },
+    {
+      "description": "Block any major version updates. Remove or empty array to allow major updates.",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "No minimumReleaseAge for our own images - they have their own delays.",
+      "matchDatasources": ["docker"],
+      "matchDepNames": ["cr.vidinet.net/**"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Patch updates only, within the current major.minor (e.g. 1.36.x, not 1.37.x): kubectl-tools (Kubernetes-bound version), ORAS (minor updates may break), PowerShell (stays on its LTS line, e.g. 7.6; LTS = even minor, odd = STS - bump to the next LTS by hand). allowedVersions filters the versions BEFORE Renovate picks the update, so a newer minor never hides the patch, and the patch stays in the same group PR (unlike separateMinorPatch, which adds a 'patch-' group PR). The template uses the current version, so no editing when the minor is bumped by hand.",
+      "matchDepNames": ["cr.vidinet.net/vpms/kubectl-tools", "oras-project/oras", "PowerShell/PowerShell"],
+      "allowedVersions": "/^{{major}}\\.{{minor}}\\./"
+    },
+    {
+      "description": "Base image 'ubuntu': only \"noble-<date>[.n]\" tag updates (patch, new tag + digest). Block codename or major/minor, switch codename (representing major.minor) by hand. No: digest-only updates: treat dated tags as immutable.",
+      "matchDepNames": ["ubuntu"],
+      "matchUpdateTypes": ["major", "minor", "digest"],
+      "enabled": false
+    },
+    {
+      "description": "Run the checksum-refresh hook ONLY for deps that pin a matching ARG *_CHECKSUM (PowerShell, ORAS). After a version bump it refreshes the checksum so version+checksum land in the same PR (build stays offline, no live checksum fetch). Scoped here on purpose: other deps like 'ubuntu' are digest-only (no newVersion) and have no checksum handler, so running the hook for them would invoke the script with an empty version and abort the run. Self-hosted only: the command must be allowlisted via allowedCommands (RENOVATE_ALLOWED_COMMANDS in .github/workflows/renovate.yml).",
+      "matchDepNames": ["PowerShell/PowerShell", "oras-project/oras"],
+      "postUpgradeTasks": {
+        "commands": ["bash .github/renovate/update-checksum.sh {{{depName}}} {{{newVersion}}} {{{packageFile}}}"],
+        "fileFilters": ["**/Dockerfile*"],
+        "executionMode": "update"
+      }
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "DOCKERFILE-ARG packages: track versions pinned via 'ARG <NAME>_VERSION' with a 'renovate:' comment above them",
+      "managerFilePatterns": ["/(^|/)Dockerfile[^/]*$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\s+ARG \\S+=(?<currentValue>\\S+)"
+      ],
+      "extractVersionTemplate": "^v?(?<version>.+)$",
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}semver-coerced{{/if}}"
+    },
+    {
+      "customType": "regex",
+      "description": "IMAGES: update cr.vidinet.net image tags annotated with a 'renovate:' comment above the 'tag:' line",
+      "managerFilePatterns": ["/(^|/)hull-vidispine-addon\\.yaml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\s+tag:\\s*[\"']?(?<currentValue>[^\"'\\s]+)"
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}docker{{/if}}"
+    }
+  ]
+}
