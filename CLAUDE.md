@@ -71,8 +71,8 @@ The Helm 3 and 4 version matrix lives in `azure-pipelines-gated.yml` and `azure-
 - **Docs with code**: a change in behaviour or a new option updates the README table or library section in
   the same PR.
 - **Gauge renders only.** It never runs `Installer.ps1` or the image. For installer changes, test against
-  a mock or a real endpoint and say so in the PR. `debug.debugInstallerScript: true` runs the script from
-  the ConfigMap instead of the image, for debugging in a cluster.
+  a mock or a real endpoint and say so in the PR. To debug in a cluster without a new image, see "Installer
+  changes" in the `test` skill (`debugInstallerScript` needs the script copied into the ConfigMap first).
 - **Ordering**: endpoint/subresource keys carry numeric prefixes (`10_vidicore`, `20_clients`) because
   processing follows key order. An override must use the exact key with its prefix.
 - **No secrets in `installation.yaml`**: it is a ConfigMap that the `view` role can read. Credentials come
