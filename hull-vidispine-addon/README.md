@@ -99,7 +99,7 @@ To mimic this tree structure the configuration is built around this three-part w
 | `endpoints` | Dictionary of endpoints to communicate with.<br><br>Key: <br>Key for entry in dictionary `endpoints`<br><br>Value: <br>The endpoint definition in form of a `<endpointSpec>` | `10_vidicore:`<br>`20_authservice:`<br>`30_configportal:`
 
 ### ConfigSpec
-Describes configuration options. <br>Has exclusively the following sub-fields: <br><br>`customCaCertificates`<br>`certificateSecrets`<br>`preScript`<br>`postScript`<br>`productUris`<br>`debug`
+Describes configuration options. <br>Has exclusively the following sub-fields: <br><br>`customCaCertificates`<br>`certificateSecrets`<br>`preScript`<br>`postScript`<br>`productUris`<br>`debug`<br>`licenses`
 
 | Parameter                       | Description                                                     | Defaults                 |                  Example |
 | ------------------------------- | ----------------------------------------------------------------| -----------------------------| -----------------------------------------|
@@ -116,6 +116,8 @@ Describes configuration options. <br>Has exclusively the following sub-fields: <
 | `debug.retriesForEntityRestCall` | Sets number of retries for each individual GET, PUT, POST and DELETE call before considering the operation failed. | `3` | `1`
 | `debug.retriesForEntityRestCall` | Sets number of retries for each individual GET, PUT, POST and DELETE call before considering the operation failed. | `5` | `2`
 | `debug.debugInstallerScript` | If enabled, the Installer.ps1 script is not being run embedded in the container but is mounted and run from the hull-install ConfigMap. Normally to not clutter the configuration the script is embedded into the container and cannot be debugged easily without creating new container images. To easily debug `Installer.ps1` script, copy the current script from the `/images/hull-integration/Installer.ps1` file to the ConfigMap `Installer.ps1` inline placeholder. Now when making changes to the ConfigMap entry this will affect the Job that is executed. | `false` | `true`
+| `licenses` | Settings for retrieving the chart's license, the `license` entity of `60_productcomponents`. | `licenses:`<br>&#160;&#160;`ignoreMissing:`&#160;`false` | `licenses:`<br>&#160;&#160;`ignoreMissing:`&#160;`true`
+| `licenses.ignoreMissing` | If `false`, the `hull-install` job fails when the license of the chart cannot be retrieved (no `OCI_REGISTRY_*` credentials, no `mend/sbom` artifact attached to the chart, or a failing `oras discover` or `oras pull`), so that no chart version is installed without its license.<br><br>Set it to `true` on test systems that run builds produced without a license: the license is then skipped with a log message and the installation continues. | `false` | `true`
 | `legacy` | Setttings for legacy compatibility.
 | `legacy.defaultServiceAccountIsHook` |  In older versions of the `hull-vidispine-addon`, the `default` ServiceAccount that is being created by HULL was annotated as a Helm hook by the `hull-vidispine-addon`and used for all pods in the Helm chart. This behavior was problematic because the Hook lifecycle was only appropriate for the `hull-vidispine-addon` jobs but not the remaining pods. Furthermore it opposed granular RBAC settings for the `hull-install` Jobs vs. continuously running regular pods. So by now there are different Helm hook ServiceAccounts created for the `hull-install` and `hull-configure` job and the `default` ServiceAccount is not annotated as a Helm hook anymore.<br><br> This setting should **NEVER** be set to `true` for new Helm charts, only for a transition phase it may be useful to set it to `true` to avoid immediate migration issues. | `false` | `true`
 ### EndpointSpec
@@ -174,7 +176,7 @@ Describes a particular entity on a subresource on an endpoint which is communica
 | `getQueryParams` | Query Parameters to add to the Url of a GET command, for example for filtering from a list of objects. This is a key-value style dictionary<br><br>It is a very common scenario that you want to refer to the __identifier__ in your query parameters in case the API identifies objects via query parameter filtering. For this scenario you can use the `$identifier` placeholder in your values and this placeholder will be replaced with the actual identifier (either the value of `identifier` or the objects key if `identifier` is not provided). | | `GET` 
 | `getUriExcludeIdentifier` | Normally in a REST style API GET calls include the identifier of the object as the last segment of the URI. By setting this to `true` GET calls will not include the identifier segment. The use of this is for some specific APIs the usual REST style is not used and it may be required to make a GET call to the object resource and process the result via `getCustomScript` functionality or get the object via query parameters with `getQueryParams`.  | `false` | `GET`
 | `getCustomScript` | Offers the possibility to provide a custom Powershell script that further processes the result of the GET call. May be used in conjunction with setting `getUriExcludeIdentifier` to true so you can take custom actions given all found existing objects.<br><br>Using a custom script, variables from the outer script can be read and used within the script, so you may find it useful to access the following local variables in the script: <br><br>`$responseGet`: the string result of the GET call<br>`$apiEndpoint`: the apiEndpoint field of the subresource<br>`$entity`: the entity configuration options<br><br>As a further usage improvement, you can add additional properties (names need to be different from well-known properties, best add a `_` prefix to the variable name) to `$entity` configuration which contain Helm templating expressions that are resolved when rendering the chart. Then access these variables via the `$entity` object in the script. Here is an example:<br><br>`entity:`<br>&#160;&#160;`_helm_chart_name_:`&#160;`_HT!{{ (index . "$").Chart.Name }}`<br>&#160;&#160;`_helm_chart_version_:`&#160;`_HT!{{ (index . "$").Chart.Version }}`<br><br> where in the `getCustomScript` you can simply access the current Helm chart name with `$entity._helm_chart_name_` and version with `$entity._helm_chart_version_`<br><br>        The script can return either a boolean value for general success of the GET call (translating to a 200 or 404 status code) or it may return a JSON with additional information useful for adjusting a subsequent PUT or DELETE call. The JSON is allowed to return the following fields that will update the local PowerShell variables accordingly if present:<br><br>`statusCode`: sets the virtual statusCode for further processing<br>`uriPut`: sets the full URI used for putting the `config` content.<br>`uriDelete`: sets the full URI used for deleting the entity.<br>`identifier`: sets the `identifier` for all further PUT or DELETE operations.<br><br>A JSON returned from `getCustomScript` may look like this: `{"statusCode":200, "uriPut":"https://host.com/API/notifications/groups/NOTIFICATION-VX-99"}`<br><br>An example of this coming together is the usage of notifications in VidiCore, to find out whether a particular notification needs to be updated it is required to get a list of all existing notifications and update the POST/DELETE uri to correctly address the targeted resource. See the VidiCore or MediaPortal Helm Chart for the implementation of this. | | `GET`
-| `getCustomScriptFromFile` | Provides the possibility to load a custom GET script from a file instead of specifying it inline as with `getCustomScript`. The main reason to to this is to pack the script with the `hull-integration` container to not clutter the `hull-vidispine-addon.yaml` with large scripts. Functionality-wise it behaves the same as `getCustomScript`. Note that when both `getCustomScript` and `getCustomScriptFromFile` are specified, the `getCustomScript` script content takes precedence. | | `GET`
+| `getCustomScriptFromFile` | Provides the possibility to load a custom GET script from a file instead of specifying it inline as with `getCustomScript`. The main reason to to this is to pack the script with the `hull-integration` container to not clutter the `hull-vidispine-addon.yaml` with large scripts. Functionality-wise it behaves the same as `getCustomScript`. Note that when both `getCustomScript` and `getCustomScriptFromFile` are specified, the `getCustomScript` script content takes precedence.<br><br>The path is first looked up in the `hull-integration` container's working directory, which is how scripts packed with the container are referred to (eg. `get-custom-scripts/GetSbomLicense.ps1`). If no file exists there, the path refers to the parent Helm Chart's `files/hull-vidispine-addon/installation/sources` folder, the same way as a `path` directive of `readConfigFromFile` or `updateConfigValues` (eg. `myscript.ps1`, or `scripts/myscript.ps1` for a subfolder). | | `GET`
 | `noGet` | If `true` the check for existence is skipped and a PUT or POST is done directly. This is treated same as receiving a 404 on the GET request. | `false` | `GET`
 | `customGetScriptJsonResponseConfigReplacements` | An optional dictionary with key value pairs where the keys specify placeholders that are supposed to be contained in the `config` contents and values specify keys in a JSON response from `getCustomScript` which are supposed to be set by the script. <br><br> The idea behind this setting is to allow reading custom data from an API, store the results in a JSON key value dictionary and use the values to dynamically modify the `config` contents. It only works if a) a `getCustomScript` is used, b) the response JSON from the script populates keys with values, c) the `config` contains placeholder keys that are substituted with the JSON response values.<br><br>As an example let us assume a case where it is not possible to address a particular object instance via a GET call with an `identifier` because the `identifier` was dynamically created by a prior call and it is unknown if the object already exists or not. However it is known that for example a `name` property exists on the instances which is also unique for all object instances. To find out if an instance already exists, it may be possible to get a list of all objects of a particular kind and filter them via their `name` property in order to find the instance in question if it already exists, this would be the content of a `customGetScript`. Thus the JSON response from `getCustomScript` could look like this: `{"statusCode":200, "identifier":"123923213123"` in case an instance was already found via its name. Now it becomes possible to setup the <br><br>`customGetScriptJsonResponseConfigReplacements:`<br>&#160;&#160;`'$$identifier$$':`&#160;`identifier`<br><br>and a<br><br>`config:`<br>&#160;&#160;`id:`&#160;`'$$identifier$$'`<br>&#160;&#160;`value:`&#160;`something`<br><br>The value of `$$identifier$$` is then replaced in the `config` and now when doing a PUT call the correct object is being updated:<br><br>`config:`<br>&#160;&#160;`id:`&#160;`'123923213123'`<br>&#160;&#160;`value:`&#160;`something`<br><br> | | `GET`
 | `readConfigFromFile` | Allows to either map complete file contents to the `config` value or the contents from a particular JSON key from a file to `config`. The content of this field if provided must be a dictionary which can have the following fields: <br><br>`path`:  mandatory and points to the mounted file's path, the source file can be of any text format. Optionally you can additionally specify `putPath` and/or `postPath` to use different source files depending on PUT or POST case. Note that when specifying `putPath` and/or `postPath` you also need to specify `path` which is resorted to in case the PUT or POST case is not matched with a `putPath` or `postPath`<br> `key`: optional and if specified declares the source files JSON key to import from, for this to work the source file must be a JSON file.<br><br>To use this feature, the file being refered to needs to be mounted into the `hull-install` or `hull-configure` job's pod via providing an additional `volume` and `volumeMount`. | | `POST`<br>`PUT` | `readConfigFromFile:`<br>&#160;&#160;`path:`&#160;`workflow-deploy.json`
@@ -244,7 +246,7 @@ Besides the ability to specify the configuration for `hull-vidispine-addon` it i
 
 The first `installation.yaml merging` approach is suitable for providing larger configuration sections from external files, the external files content is merged at Helm chart rendering with that of the `values.yaml` to create the `installation.yaml` configuration. Hence the merged result of inline `values.yaml` and all files provided via this method will be viewable in the `installation.yaml` content of the `hull-install` ConfigMap. This is suitable for most cases where not too large files need to be managed such as UseCaseDefinitions or UseCaseConfigurations.
 
-The second `installation.yaml reference` approach allows to place separate files into a dedicated folder of the parent's Helm Chart (`files/hull-vidispine-addon/installation/sources`) from which they are stored automatically into a ConfigMap which in turn is accessible for the `hull-install` and `hull-configure` job pods. Using the `readConfigFromFile` and `updateConfigValues` instructions available on the `entity` specification level the file contents can serve as the complete `config` content or can be mapped to JSON properties of the `config` field. Use this approach for rather large files (licenses, workflow definitions, ...). To better organize the external files sourced via the `installation.yaml reference` approach you can optionally put the files into direct subfolders of `files/hull-vidispine-addon/installation/sources`. The subfolder names need to be exclusively alphabetical letters in lowercase or `-` (eg. `workflows`, `rules`, `extra-rules`, `ucds`, ...) and when refering to such a file with a `path` directive, prefix the filename with the subfolder name and a `/` (eg. `workflows/mygreatworkflow.bpmn`, `ucds/watchfolder_ingest.json`, ...). Note that the maximum number of subfolders currently usable is limited to 20.
+The second `installation.yaml reference` approach allows to place separate files into a dedicated folder of the parent's Helm Chart (`files/hull-vidispine-addon/installation/sources`) from which they are stored automatically into a ConfigMap which in turn is accessible for the `hull-install` and `hull-configure` job pods. Using the `readConfigFromFile` and `updateConfigValues` instructions available on the `entity` specification level the file contents can serve as the complete `config` content or can be mapped to JSON properties of the `config` field, and `getCustomScriptFromFile` can refer to a script among them. Use this approach for rather large files (licenses, workflow definitions, ...). To better organize the external files sourced via the `installation.yaml reference` approach you can optionally put the files into direct subfolders of `files/hull-vidispine-addon/installation/sources`. The subfolder names need to be exclusively alphabetical letters in lowercase or `-` (eg. `workflows`, `rules`, `extra-rules`, `ucds`, ...) and when refering to such a file with a `path` directive, prefix the filename with the subfolder name and a `/` (eg. `workflows/mygreatworkflow.bpmn`, `ucds/watchfolder_ingest.json`, ...). Note that the maximum number of subfolders currently usable is limited to 20.
 
 When choosing either one approach, care needs to be taken to not overstep the maximum size of the Helm Charts versioned manifest secrets. For each release, Helm collects the contents of the `values.yaml`, all template files contents and all other files contained in the Helm Chart. The sum of this information must not exceed 1.5 MB of data, otherwise installation via Helm will fail. Note that the `installation.yaml merging` approach will not create additional ConfigMaps in your cluster, however it duplicates the external files data uncompresed into `values.yaml`. Using the `installation.yaml reference` approach the contents of the files imported only exists once in the overall manifest (as the source files contents) so it can be crucial for larger file contents to import them the second way to stay within the size limits. If the overall size of files in the `files/hull-vidispine-addon/installation/sources` starts exceeding the 1.5 mb mark start organizing them in subfolders, for each subfolder a new ConfigMap is created with 1.5 mb capacity.
 
@@ -1239,6 +1241,8 @@ _COMPONENT_: The `component` to create an env section for
 
 _FROM_SECRETS_: Optionally define addtional env vars from secrets keys
 
+_FROM_CONFIGMAPS_: Optionally define additional env vars from ConfigMap keys
+
 Usage:
 
 This function renders the `env` section of a pod in a standardized form that is used by VidiFlow agents mostly. Each VidiFlow agent expects a standard number of environment variables to work as demanded, those are always:
@@ -1456,6 +1460,99 @@ Usage:
 
 Returns a path constructed from `systemType`/`FILE` so a particular file for the given system.
 
+### hull.vidispine.addon.library.java.heap
+
+Parameters:
+
+_PARENT_CONTEXT_: The Helm charts global context, passed automatically by `_HT/`
+
+_SOURCE_PATH_: The path of the value the function is called for. HULL provides it in `_HT/` and `_HT!` transformations, pass it on with `SOURCE_PATH:(index . "SOURCE_PATH")`. The function takes the container from this path, so the call names no container that could differ from the one it is in.
+
+_SETTINGS_: The dotted path of a dictionary in the values, e.g. `"hull.config.specific.components.vidicore.custom.java"`, or the dictionary itself. It holds the heap settings:
+
+- `heap`: a fixed maximum heap
+- `maxRamPercentage`: a percentage of the memory the JVM sees, the way heaps were sized before this function
+- `defaultHeap`: the heap when the container has no memory limit
+- `nativeReserve`: memory kept free for everything outside the heap, such as metaspace, threads, code cache, direct buffers and malloc (default `1Gi`)
+- `maxHeapPercentage`: upper bound of the heap in percent of the memory limit (default `75`)
+- `minHeapPercentage`: lower bound of the heap in percent of the memory limit (default `50`)
+
+Usage:
+
+Returns the option that sets the maximum heap of a JVM, to be used in `JAVA_OPTS` or a similar variable. The first rule that applies wins:
+
+1. The container's `env` already sets the heap in `JDK_JAVA_OPTIONS` or `JAVA_TOOL_OPTIONS`, with `-Xmx`, `-XX:MaxHeapSize=`, `-XX:MaxRAMPercentage=` or `-XX:MaxRAM=`: `-XX:+UseContainerSupport`, the JVM's default, so that setting stays in effect. The JVM reads both variables before the command line, so an `-Xmx` from this function would override them.
+2. `heap` is set: `-Xmx` with that size.
+3. `maxRamPercentage` is set: `-XX:MaxRAMPercentage=<value>`. The JVM then sizes the heap from the container's memory limit or, without one, from the memory of the node.
+4. The container has `resources.limits.memory`: `-Xmx` with the limit minus `nativeReserve`, but at most `maxHeapPercentage` and at least `minHeapPercentage` of the limit.
+5. Otherwise: `-Xmx` with `defaultHeap`.
+
+A percentage alone does not work well: without a memory limit the JVM sizes its heap from the whole node, and with a limit it ignores that the memory outside the heap does not grow with the limit. JDKs before 17.0.20 additionally don't see the container's limit on cgroup v2 nodes with kernel 7.0. An explicit `-Xmx` behaves the same with every JDK.
+
+The result is in whole MiB (`-Xmx<n>m`), rounded down. The memory limit is read as a Kubernetes quantity (`8Gi`, `8000Mi`, `8G`, `8589934592`). `heap`, `defaultHeap` and `nativeReserve` also accept JVM sizes such as `4g` or `512m`, read the way the JVM reads them (`4g` is 4 GiB).
+
+Rendering fails when the function is not called from a value of a container below `hull.objects` (`pod.containers` or `pod.initContainers` of a workload, for a cronjob below `job`), when _SETTINGS_ is not a dictionary, when `heap` is not below the container's memory limit, when there is neither a limit nor a `defaultHeap`, when a size can't be read, and when the memory limit is itself a HULL transformation (it is read before the transformations below the container are resolved). The limit is read from the container's own `resources` only. A limit that comes from `_HULL_OBJECT_TYPE_DEFAULT_`, from `sources` or from a LimitRange in the namespace is not seen.
+
+Example:
+
+When the heap option is the whole value, call the function with `_HT/`:
+
+```yaml
+hull:
+  config:
+    specific:
+      components:
+        vidicore:
+          custom:
+            java:
+              defaultHeap: 6Gi
+              nativeReserve: 1536Mi
+  objects:
+    statefulset:
+      vidicore:
+        pod:
+          containers:
+            vidicore:
+              env:
+                JAVA_OPTS:
+                  value: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"
+```
+
+To combine it with other options, embed the `_HT/` call in a `_HT!` transformation and end it with `/TH_`. Put each embedded `_HT/` call on a line of its own: HULL takes everything up to the last `/TH_` of a line as one call.
+
+```yaml
+                JAVA_OPTS:
+                  value: |
+                    _HT!
+                      -XX:+CrashOnOutOfMemoryError
+                      {{ _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.components.vidicore.custom.java"/TH_ }}
+                      -Dcom.vidispine.site=VX
+```
+
+For `resources.limits.memory` of the `vidicore` container this gives:
+
+- `8000Mi` --> `-XX:+CrashOnOutOfMemoryError -Xmx6000m -Dcom.vidispine.site=VX` (8000 - 1536 = 6464, capped at 75 % of the limit)
+- `2Gi` --> `-XX:+CrashOnOutOfMemoryError -Xmx1024m -Dcom.vidispine.site=VX` (2048 - 1536 = 512, raised to 50 % of the limit)
+- no limit --> `-XX:+CrashOnOutOfMemoryError -Xmx6144m -Dcom.vidispine.site=VX` (`defaultHeap`)
+
+
+
+### hull.vidispine.addon.library.memory.mebibytes
+
+Parameters:
+
+_QUANTITY_: A memory size
+
+_JAVA_SIZES_: If true, JVM sizes such as `4g` or `512m` are accepted too
+
+_LABEL_: The name of the setting, used in the error message
+
+Usage:
+
+Returns the size in whole MiB, rounded down. Kubernetes quantities with binary (`Ki` to `Ei`) or decimal (`k` to `E`) suffixes, with an exponent or as plain bytes are understood. Rendering fails for anything else. That includes `512m`, which Kubernetes would read as 0.512 bytes, unless _JAVA_SIZES_ is true.
+
+
+
 # Test Pipeline _azure-pipelines-gated.yml_
 
 *Note: This is not a full documentation, only a note on what I found and how to resolve some issues.*
@@ -1467,6 +1564,7 @@ The test pipeline installs the _Gauge_ test tool and runs tests against various 
 1. Download and execute a script, which will select and update a proper Gauge version.
 2. The script installs Gauge.
 3. Gauge is started for each Helm version and runs the tests.
+4. Test build an image from the _images/hull-integration/Dockerfile_.
 
 ## Troubleshooting
 
@@ -1529,15 +1627,16 @@ Docker SBOMs are per image and in machine-readable SPDX format. We have no use f
 # Update with Mend Renovate
 
 This repo contains a GitHub workflow (similar to Azure DevOps pipeline) to update the Docker images and versions installed in a _Dockerfile_ build.  
-Renovate currently has all managers enabled by default, so any match might trigger an update. Only major version updates are blocked.
+Renovate currently has all managers enabled by default, so any match might trigger an update. Only _major_ version updates are globally blocked; individual configurations may block _minor_ and limit updates to _patch_ versions.
 
 Files:
 - _.github\workflows\renovate.yml_ - The GitHub workflow.
 - _renovate.json_ - The Renovate configuration.
+- _hull-vidispine-addon.yaml_ - contains versions of tool images with annotation comments for Renovate.
 
-A _schedule:_ entry with a crontab specifies automated runs. Currently: 3AM UTC, Monday to Friday.
+A _schedule:_ entry with a crontab specifies automated runs. Currently: 2:37AM UTC, Monday to Friday.
 
-Main parts of the _renovate.json_ configuration are the _packageRules_ and _customManagers_.
+Main parts of the _renovate.json_ configuration are the _packageRules_ and _customManagers_. Some configuration values are set or created programmatically in the workflow file _renovate.yml_ (like pipeline in Azure DevOps), then submitted to Renovate as _env:_ variables.
 
 _packageRules_ with a setting _"enabled": false_ are typically used to block undesirable auto-updates, such as _major_ versions.
 
@@ -1569,9 +1668,25 @@ As of now, only simple read access is needed for the _cr.vidinet.net_ registry.
 
 ## Renovate and CI Checks, Automerge
 
-The current configuration only runs without CI checks (like gated builds) and creates pull requests for manual approval and merge. 
+- Scheduled runs: one pull request per base branch, auto-merged after the CI checks, without manual review if it only touches the usual update files. Base branches: *SCHEDULED_BASE_BRANCHES* in _renovate.yml_.
+- Manual runs: The default configuration creates pull requests for manual approval and merge. It only targets the default branch, if not configured otherwise. 
 
-To enable starting CI checks or automerge, enable an app token, as already pre-implemented in comments in the _renovate.yml_!
+CI checks or automerge require an app token, as it is created in _renovate.yml_!
+
+## Allowed File Changes
+
+Only PRs that change nothing but these files are approved and merged automatically (_ALLOWED_ in the _approve_ job of _renovate.yml_). Renovate scans all files that aren't excluded, so other changes are possible; they need a manual review. If needed, add files that can receive legitimate updates, and remove files that no longer do.
+
+Currently (relative paths):
+- _.github/workflows/renovate.yml_ - Versions of GitHub actions in the workflow.
+- _images/hull-integration/Dockerfile_ - Ubuntu base image, PowerShell and ORAS versions.
+- _hull-vidispine-addon/hull-vidispine-addon.yaml_ - Versions of tool images (currently only our own, _cr.vidinet.net_).
+
+Automatic approval for automerge only if every commit is authored by the Renovate app's bot account and signed by GitHub, and the approval is bound to the checked _head_ commit. A later push removes it (Rule "Dismiss stale approvals on push" must be set in the GitHub ruleset). 
+
+## Ignored Test Folders
+
+File paths under any _files/test/_ directory structure are marked as ignored through the _ignorePaths_ setting. They require manual updates (Dockerfile and Python code).
 
 ## Default Settings
 
@@ -1579,9 +1694,11 @@ The setting _"extends": ["config:recommended"]_ adds a default configuration, de
 
 See also: https://docs.renovatebot.com/presets-config/
 
-## Ignored Test Folders
+## Default _minimumReleaseAge_
 
-File paths under any _files/test/_ directory structure are marked as ignored through the _ignorePaths_ setting. They require manual updates (Dockerfile and Python code).
+To prevent supply chain attacks, the Renovate setting _minimumReleaseAge_ has a default value like _2 days_. There will be no updates to new versions, which have been published less than 2 days ago.
+
+Our own Docker images, from _cr.vidinet.net_, have no _minimumReleaseAge_. These are themselved updated by Renovate with a time buffer and do not need an additional time buffer here.
 
 ## Docker Images
 

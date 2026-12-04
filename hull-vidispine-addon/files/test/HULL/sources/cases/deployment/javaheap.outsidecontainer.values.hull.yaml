@@ -1,0 +1,14 @@
+################################ 
+### The function must be called from a value of a container
+################################
+hull: 
+  config:
+    specific:
+      java:
+        error: {defaultHeap: 2Gi}
+  objects:
+    configmap:
+      notacontainer:
+        data:
+          heap:
+            inline: _HT/hull.vidispine.addon.library.java.heap:SOURCE_PATH:(index . "SOURCE_PATH"):SETTINGS:"hull.config.specific.java.error"
