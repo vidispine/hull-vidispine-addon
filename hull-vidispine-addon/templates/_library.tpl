@@ -516,6 +516,7 @@ rabbitmq-connectionString:
 {{ $databaseHost := include "hull.vidispine.addon.library.get.endpoint.info" (dict "PARENT_CONTEXT" $parent "TYPE" "database" "INFO" "host" "ENDPOINT" $databaseKey) }}
 {{ $databasePort := include "hull.vidispine.addon.library.get.endpoint.info" (dict "PARENT_CONTEXT" $parent "TYPE" "database" "INFO" "port" "ENDPOINT" $databaseKey) }}
 {{ $endpointApplication := include "hull.vidispine.addon.library.get.endpoint.application" (dict "PARENT_CONTEXT" $parent "ENDPOINT" $databaseKey) }}
+{{ $dbToolsDefaultVersion := $parent.Values.hull.config.general.data.installation.config.images.dbTools.tag }}
 serviceAccountName: {{ $serviceAccountName }}
 restartPolicy: {{ default "Never" (index . "RESTART_POLICY") }}
 securityContext:
@@ -526,7 +527,7 @@ initContainers:
   copy-custom-scripts:
     image:
       repository: {{ dig "images" "dbTools" "repository" "vpms/dbtools" $parent.Values.hull.config.specific }}
-      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" "2.0-noroot" $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
+      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" $dbToolsDefaultVersion $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
     args:
     - "/bin/sh"
     - "-c"
@@ -542,7 +543,7 @@ initContainers:
     enabled: false
     image:
       repository: {{ dig "images" "dbTools" "repository" "vpms/dbtools" $parent.Values.hull.config.specific }}
-      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" "2.0-noroot" $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
+      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" $dbToolsDefaultVersion $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
     args:
     - "/bin/sh"
     - "-c"
@@ -555,7 +556,7 @@ initContainers:
   check-database-ready:
     image:
       repository: {{ dig "images" "dbTools" "repository" "vpms/dbtools" $parent.Values.hull.config.specific }}
-      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" "2.0-noroot" $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
+      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" $dbToolsDefaultVersion $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
     env:
       DBHOST:
         value: {{ $databaseHost }}
@@ -625,7 +626,7 @@ containers:
 {{ end }}
     image:
       repository: {{ dig "images" "dbTools" "repository" "vpms/dbtools" $parent.Values.hull.config.specific }}
-      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" "2.0-noroot" $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
+      tag: {{ (dig "images" "dbTools" "tag" (dig "tags" "dbTools" $dbToolsDefaultVersion $parent.Values.hull.config.specific) $parent.Values.hull.config.specific) | toString | quote }}
     env:
       DBHOST:
         value: {{ $databaseHost }}
@@ -827,7 +828,7 @@ etcssl:
     secretKeyRef:
       name: '{{ index $secret 1 }}'
       key: '{{ index $secret 2 }}'
-{{ if (eq (len $secret) 4) }}
+{{ if (ge (len $secret) 4) }}
       staticName: {{ index $secret 3 }}
 {{ end }}
 {{ if (eq (len $secret) 5) }}
@@ -836,7 +837,7 @@ etcssl:
 {{ end }}
 {{ end }}
 {{ end }}
-{{ $configmaps := regexSplit "," ($fromSecrets | trim) -1 }}
+{{ $configmaps := regexSplit "," ($fromConfigmaps | trim) -1 }}
 {{ if $configmaps }}
 {{ range $configmapMapping := $configmaps }}
 {{ $configmap := regexSplit "=" ($configmapMapping | trim) -1}}
@@ -846,7 +847,7 @@ etcssl:
     configMapKeyRef:
       name: '{{ index $configmap 1 }}'
       key: '{{ index $configmap 2 }}'
-{{ if (eq (len $configmap) 4) }}
+{{ if (ge (len $configmap) 4) }}
       staticName: {{ index $configmap 3 }}
 {{ end }}
 {{ if (eq (len $configmap) 5) }}
@@ -1066,4 +1067,125 @@ etcssl:
 
 {{- define "hull.vidispine.addon.library.systemtype.path" -}}
 {{- include "hull.vidispine.addon.library.reference.path" (merge (dict "REFERENCE" "hull.config.specific.systemType" "TO_LOWER" true) .) -}}
+{{- end -}}
+
+
+
+{{- define "hull.vidispine.addon.library.memory.mebibytes" -}}
+{{- $quantity := (index . "QUANTITY") | toString | trim -}}
+{{- $label := default "memory size" (index . "LABEL") -}}
+{{- $bytes := 0.0 -}}
+{{- if (and (default false (index . "JAVA_SIZES")) (regexMatch `^[0-9]+[kKmMgGtT]?$` $quantity)) -}}
+{{- $unit := regexFind `[kKmMgGtT]$` $quantity -}}
+{{- $factors := dict "" 1.0 "k" 1024.0 "m" 1048576.0 "g" 1073741824.0 "t" 1099511627776.0 -}}
+{{- $bytes = mulf (trimSuffix $unit $quantity | float64) (index $factors (lower $unit)) -}}
+{{- else if (regexMatch `^([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?([KMGTPE]i|[kMGTPE])?$` $quantity) -}}
+{{- $suffix := regexFind `([KMGTPE]i|[kMGTPE])$` $quantity -}}
+{{- $factors := dict "" 1.0 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "P" 1e15 "E" 1e18 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 "Ei" 1152921504606846976.0 -}}
+{{- $bytes = mulf (trimSuffix $suffix $quantity | float64) (index $factors $suffix) -}}
+{{- else -}}
+{{- fail (printf "%s: '%s' is not a memory size such as 8Gi or 8000Mi" $label $quantity) -}}
+{{- end -}}
+{{- divf $bytes 1048576.0 | floor | int64 -}}
+{{- end -}}
+
+
+
+{{- define "hull.vidispine.addon.library.java.heap" -}}
+{{- $parent := (index . "PARENT_CONTEXT") -}}
+{{- $sourcePath := default list (index . "SOURCE_PATH") -}}
+{{- if (and $sourcePath (eq (first $sourcePath | toString) "Values")) -}}
+{{- $sourcePath = rest $sourcePath -}}
+{{- end -}}
+{{- $settings := default dict (index . "SETTINGS") -}}
+{{- if (kindIs "string" $settings) -}}
+{{- $path := $settings -}}
+{{- $settings = $parent.Values -}}
+{{- range $key := (splitList "." $path) -}}
+{{- if (and (kindIs "map" $settings) (hasKey $settings $key)) -}}
+{{- $settings = index $settings $key -}}
+{{- else -}}
+{{- $settings = "" -}}
+{{- end -}}
+{{- end -}}
+{{- if not (kindIs "map" $settings) -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: SETTINGS %s is not a dictionary in the values" $path) -}}
+{{- end -}}
+{{- end -}}
+{{- $heap := (index $settings "heap") | default "" | toString | trim -}}
+{{- $maxRamPercentage := (index $settings "maxRamPercentage") | default "" | toString | trim -}}
+{{- $containerPath := list -}}
+{{- range $i, $element := $sourcePath -}}
+{{- if (and (not $containerPath) (gt $i 0) (lt (add $i 1) (len $sourcePath)) (or (eq $element "containers") (eq $element "initContainers")) (eq (index $sourcePath (sub $i 1)) "pod")) -}}
+{{- $containerPath = slice $sourcePath 0 (add $i 2) -}}
+{{- end -}}
+{{- end -}}
+{{- if not $containerPath -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: call it from a value of a container below hull.objects, with SOURCE_PATH passed on. SOURCE_PATH: '%s'" (join "." $sourcePath)) -}}
+{{- end -}}
+{{- $where := join "." $containerPath -}}
+{{- $containerValues := $parent.Values -}}
+{{- range $key := $containerPath -}}
+{{- if (and (kindIs "map" $containerValues) (hasKey $containerValues $key)) -}}
+{{- $containerValues = index $containerValues $key -}}
+{{- else -}}
+{{- $containerValues = dict -}}
+{{- end -}}
+{{- end -}}
+{{- if not (kindIs "map" $containerValues) -}}
+{{- $containerValues = dict -}}
+{{- end -}}
+{{- $node := $containerValues -}}
+{{- range $key := (list "resources" "limits" "memory") -}}
+{{- if (and (kindIs "map" $node) (hasKey $node $key)) -}}
+{{- $node = index $node $key -}}
+{{- else -}}
+{{- $node = "" -}}
+{{- end -}}
+{{- end -}}
+{{- $limit := "" -}}
+{{- if not (or (kindIs "map" $node) (kindIs "slice" $node) (kindIs "invalid" $node)) -}}
+{{- $limit = $node | toString | trim -}}
+{{- end -}}
+{{- $heapFromEnv := false -}}
+{{- $env := index $containerValues "env" -}}
+{{- range $variable := (list "JDK_JAVA_OPTIONS" "JAVA_TOOL_OPTIONS") -}}
+{{- if (and (kindIs "map" $env) (hasKey $env $variable) (kindIs "map" (index $env $variable))) -}}
+{{- if (regexMatch `-Xmx|-XX:MaxHeapSize=|-XX:MaxRAMPercentage=|-XX:MaxRAM=` ((index (index $env $variable) "value") | default "" | toString)) -}}
+{{- $heapFromEnv = true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if (hasPrefix "_HT" $limit) -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: %s.resources.limits.memory must be a literal value, not the transformation '%s'" $where $limit) -}}
+{{- end -}}
+{{- if $heapFromEnv -}}
+{{- printf "-XX:+UseContainerSupport" -}}
+{{- else if ne $heap "" -}}
+{{- $heapMi := include "hull.vidispine.addon.library.memory.mebibytes" (dict "QUANTITY" $heap "JAVA_SIZES" true "LABEL" "heap") | int64 -}}
+{{- if ne $limit "" -}}
+{{- $limitMi := include "hull.vidispine.addon.library.memory.mebibytes" (dict "QUANTITY" $limit "LABEL" (printf "%s.resources.limits.memory" $where)) | int64 -}}
+{{- if ge $heapMi $limitMi -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: heap %s is not below the memory limit %s of %s" $heap $limit $where) -}}
+{{- end -}}
+{{- end -}}
+{{- printf "-Xmx%dm" $heapMi -}}
+{{- else if ne $maxRamPercentage "" -}}
+{{- printf "-XX:MaxRAMPercentage=%s" $maxRamPercentage -}}
+{{- else if ne $limit "" -}}
+{{- $limitMi := include "hull.vidispine.addon.library.memory.mebibytes" (dict "QUANTITY" $limit "LABEL" (printf "%s.resources.limits.memory" $where)) | float64 -}}
+{{- $reserveMi := include "hull.vidispine.addon.library.memory.mebibytes" (dict "QUANTITY" ((index $settings "nativeReserve") | default "1Gi") "JAVA_SIZES" true "LABEL" "nativeReserve") | float64 -}}
+{{- $maxPercentage := (index $settings "maxHeapPercentage") | default 75 | float64 -}}
+{{- $minPercentage := (index $settings "minHeapPercentage") | default 50 | float64 -}}
+{{- $heapMi := subf $limitMi $reserveMi -}}
+{{- $heapMi = minf $heapMi (divf (mulf $limitMi $maxPercentage) 100.0) -}}
+{{- $heapMi = maxf $heapMi (divf (mulf $limitMi $minPercentage) 100.0) -}}
+{{- printf "-Xmx%dm" ($heapMi | floor | int64) -}}
+{{- else -}}
+{{- $defaultHeap := (index $settings "defaultHeap") | default "" | toString | trim -}}
+{{- if eq $defaultHeap "" -}}
+{{- fail (printf "hull.vidispine.addon.library.java.heap: %s has no memory limit and SETTINGS has no defaultHeap" $where) -}}
+{{- end -}}
+{{- printf "-Xmx%sm" (include "hull.vidispine.addon.library.memory.mebibytes" (dict "QUANTITY" $defaultHeap "JAVA_SIZES" true "LABEL" "defaultHeap")) -}}
+{{- end -}}
 {{- end -}}

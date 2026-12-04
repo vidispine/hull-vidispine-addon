@@ -24,10 +24,24 @@ hull:
               retriesForEntityRestCall: 3
               retriesForAuthServiceCall: 10
               debugInstallerScript: false
+            licenses:
+              # true: a chart license that GetSbomLicense.ps1 cannot retrieve is skipped with a log line
+              # instead of failing the installation - for test systems that run builds produced without one.
+              ignoreMissing: false
             legacy:
               defaultServiceAccountIsHook: false
             runtime:
               sourcesFolders: _HT/hull.vidispine.addon.sources.folder.configmap.count
+            images:
+              dbTools:
+                # renovate: datasource=docker depName=cr.vidinet.net/vpms/dbtools
+                tag: 4.0.12
+              webTools:
+                # renovate: datasource=docker depName=cr.vidinet.net/vpms/webtools
+                tag: 1.4.10
+              kubectlTools:
+                # renovate: datasource=docker depName=cr.vidinet.net/vpms/kubectl-tools
+                tag: 1.35.14
           endpoints:
             10_vidicore:
               auth:
@@ -240,18 +254,10 @@ hull:
                             version: _HT!{{ (index . "$").Chart.Version }}
                           }
                         ]
-                      _oci_endpoint_: |-
-                        _HT!{
-                          {{ if (gt (len (keys (default dict (index . "$").Values.hull.objects.registry))) 1) }}
-                          {{ range $name, $spec := (index . "$").Values.hull.objects.registry }}
-                          {{ if (ne $name "_HULL_OBJECT_TYPE_DEFAULT_") }}
-                          server: {{ $spec.server }},
-                          username: {{ $spec.username }},
-                          password: {{ $spec.password }}
-                          {{ end }}
-                          {{ end }}
-                          {{ end }}
-                        }
+                      # No registry credentials here: GetSbomLicense.ps1 logs in with the
+                      # OCI_REGISTRY_* variables of the hull-install Job's auth Secret. The entity
+                      # is part of installation.yaml, a ConfigMap since 1.35 that the view role
+                      # can read.
                       getCustomScriptFromFile: "get-custom-scripts/GetSbomLicense.ps1"
                       config: {}
                 70_mappedgroups:
@@ -432,10 +438,10 @@ hull:
             installation:
               image:
                 repository: hull/hull-integration
-                tag: <HULL-VIDISPINE-ADDON-VERSION>-noroot
+                tag: <HULL-VIDISPINE-ADDON-VERSION>
               args: _HT![
                 {{ if (or (index . "$").Values.hull.config.general.data.installation.config.customCaCertificates (index . "$").Values.hull.config.general.data.installation.config.certificateSecrets) }}
-                echo Updating Certificates;
+                echo Updating Certificates - needs root or a writable certificate store and does not stop the installation on failure;
                 update-ca-certificates;
                 {{ end }}
                 echo Run hull-install Script;
@@ -460,10 +466,10 @@ hull:
             installation:
               image:
                 repository: hull/hull-integration
-                tag: <HULL-VIDISPINE-ADDON-VERSION>-noroot
+                tag: <HULL-VIDISPINE-ADDON-VERSION>
               args: _HT![
                 {{ if (or (index . "$").Values.hull.config.general.data.installation.config.customCaCertificates (index . "$").Values.hull.config.general.data.installation.config.certificateSecrets) }}
-                echo Updating Certificates;
+                echo Updating Certificates - needs root or a writable certificate store and does not stop the installation on failure;
                 update-ca-certificates;
                 {{ end }}
                 echo Run hull-configure Script;
