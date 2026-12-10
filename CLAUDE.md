@@ -23,8 +23,9 @@ pipelines and Renovate. Read the relevant section there before you change anythi
 | `hull-vidispine-addon/Chart.yaml` | Chart version = release version = `hull-integration` image tag. |
 | `hull-vidispine-addon/files/test/HULL` | Gauge (Python) test project: `specs/*.spec`, steps in `step_impl/tools.py`, cases in `sources/cases/<case>/`, test chart `sources/charts/hull-test` with a pinned `hull-<ver>.tgz`. Excluded from the chart by `.helmignore`. |
 | `images/hull-integration/` | Ubuntu + PowerShell + ORAS image: `Installer.ps1` (the engine) and `get-custom-scripts/GetSbomLicense.ps1` (pulls the Mend SBOM license attached to the chart via ORAS). |
-| `azure-pipelines*.yml` | Azure DevOps: gated test, release, shared test template. |
-| `.github/workflows/renovate.yml`, `renovate.json`, `.github/renovate/update-checksum.sh` | Self-hosted Renovate on GitHub Actions, the only GitHub workflow. |
+| `.github/workflows/gated.yml`, `release.yml`, `test.yml` | GitHub Actions: the PR check `Gated`, the release, the shared Gauge job. They replace `azure-pipelines*.yml`. |
+| `azure-pipelines*.yml` | Azure DevOps: gated test, release, shared test template. Run until the switch to GitHub Actions. |
+| `.github/workflows/renovate.yml`, `renovate.json`, `.github/renovate/update-checksum.sh` | Self-hosted Renovate on GitHub Actions. |
 
 For HULL itself (`hull.objects.*`, `_HT` syntax, schema, error codes) use the HULL plugin:
 `/plugin install hull --marketplace vidispine/hull` (see the HULL repo's `hull/files/doc/agent_tools.md`).
@@ -62,7 +63,16 @@ MCP tools read definitions, builds and logs.
 Developers may have their own pipelines on these YAMLs for their forks. Ask the user for their IDs;
 never run another person's pipeline.
 
-The Helm 3 and 4 version matrix lives in `azure-pipelines-gated.yml` and `azure-pipelines.yml`.
+GitHub Actions workflows replace these pipelines. Until the switch, both run:
+
+| Workflow | Runs |
+| -------- | ---- |
+| `gated.yml` | Each PR to `master`/`main`/`release-*`. One Gauge job per Helm version, the no-push image build, and the job `Gated` that sums them up for the branch protection. |
+| `release.yml` | Manually on the release branch (Actions > Release > Run workflow). Needs the environment `release` with the push credentials of `cr.vidinet.net`. |
+| `test.yml` | The Gauge job, called by both. |
+
+The Helm 3 and 4 version matrix lives in `.github/workflows/gated.yml` and `release.yml`, and in
+`azure-pipelines-gated.yml` and `azure-pipelines.yml` while those still run. Keep them in sync.
 
 ## Rules
 

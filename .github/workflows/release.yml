@@ -1,0 +1,174 @@
+# Releases hull-vidispine-addon from the branch it runs on: builds and pushes the hull-integration
+# image to cr.vidinet.net, then publishes the chart as a GitHub release and adds it to the Helm
+# repository index on the gh-pages branch, which GitHub Pages serves at
+# https://vidispine.github.io/hull-vidispine-addon. Started by hand: Actions > Release > Run workflow.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run-tests:
+        description: Run the tests first
+        type: boolean
+        default: false
+      dev-no-chart-push:
+        description: Tag the image 'dev' and publish no chart
+        type: boolean
+        default: false
+      provenance:
+        description: Provenance attestation of the image
+        type: choice
+        options:
+          - "false"
+          - mode=min
+          - mode=max
+        default: "false"
+      sbom:
+        description: SBOM attestation of the image
+        type: boolean
+        default: false
+
+# one release of a branch at a time
+concurrency:
+  group: release-${{ github.ref }}
+
+permissions: {}
+
+jobs:
+  tests:
+    name: Tests
+    if: inputs.run-tests
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      helm-versions: '["3.19.0", "3.21.3", "4.0.0", "4.2.3"]'
+
+  release:
+    name: Release
+    needs: tests
+    # after the tests passed, or right away when they are switched off
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || needs.tests.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    # holds the push credentials of cr.vidinet.net
+    environment: release
+    permissions:
+      contents: write # the GitHub release with its tag, the index on gh-pages
+      pages: write # the GitHub Pages build, which pushes made with GITHUB_TOKEN do not start
+    env:
+      CHART_RELEASER_VERSION: 1.8.1
+      CHARTS_REPO: https://vidispine.github.io/hull-vidispine-addon
+      REGISTRY: cr.vidinet.net
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set the version
+        id: version
+        env:
+          DEV_NO_CHART: ${{ inputs.dev-no-chart-push }}
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^version:[[:space:]]*"?([^"[:space:]]+)"?[[:space:]]*$/\1/p' hull-vidispine-addon/Chart.yaml)"
+          if [ "${DEV_NO_CHART}" = true ]; then
+            echo "-> dev-no-chart-push is set, the image gets the tag 'dev' instead of '${version}'"
+            version=dev
+          else
+            echo "-> hull-vidispine-addon version is ${version}"
+          fi
+          sed -i -e "s/<HULL-VIDISPINE-ADDON-VERSION>/${version}/g" hull-vidispine-addon/hull-vidispine-addon.yaml
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to ${{ env.REGISTRY }}
+        env:
+          REGISTRY_USERNAME: ${{ secrets.VIDINET_REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.VIDINET_REGISTRY_PASSWORD }}
+        run: printf '%s' "${REGISTRY_PASSWORD}" | docker login "${REGISTRY}" --username "${REGISTRY_USERNAME}" --password-stdin
+
+      - name: Build and push the hull-integration image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PROVENANCE: ${{ inputs.provenance }}
+          SBOM: ${{ inputs.sbom }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "${PROVENANCE}" != false ]; then
+            args+=("--provenance=${PROVENANCE}")
+          fi
+          if [ "${SBOM}" = true ]; then
+            if [ "${PROVENANCE}" = false ]; then
+              # any attestation would turn on --provenance=mode=min otherwise
+              args+=(--provenance=false)
+            fi
+            args+=(--sbom=true)
+          fi
+          echo "Docker provenance/SBOM arguments: ${args[*]:-none}"
+          if [ "${#args[@]}" -gt 0 ]; then
+            # the default docker driver cannot create attestations
+            docker buildx create --use --driver docker-container --name hull-integration-builder-attest
+          fi
+          docker buildx build "${args[@]}" \
+            --tag "${REGISTRY}/hull/hull-integration:${VERSION}" \
+            --file ./images/hull-integration/Dockerfile \
+            --push \
+            ./images/hull-integration
+
+      - name: Package the chart
+        run: |
+          set -euo pipefail
+          base="https://github.com/helm/chart-releaser/releases/download/v${CHART_RELEASER_VERSION}"
+          archive="chart-releaser_${CHART_RELEASER_VERSION}_linux_amd64.tar.gz"
+          mkdir -p "${RUNNER_TEMP}/cr"
+          curl -SsfL --retry 5 --retry-all-errors "${base}/${archive}" -o "${RUNNER_TEMP}/cr/${archive}"
+          curl -SsfL --retry 5 --retry-all-errors "${base}/checksums.txt" -o "${RUNNER_TEMP}/cr/checksums.txt"
+          (cd "${RUNNER_TEMP}/cr" && grep " ${archive}\$" checksums.txt | sha256sum --check - && tar -xzf "${archive}" cr)
+          echo "${RUNNER_TEMP}/cr" >> "${GITHUB_PATH}"
+          # Always, also with dev-no-chart-push: checks that the chart-releaser version downloads,
+          # runs and packages the chart. Nothing is published here.
+          helm lint hull-vidispine-addon
+          "${RUNNER_TEMP}/cr/cr" package hull-vidispine-addon
+          ls -la .cr-release-packages/
+
+      - name: Publish the chart
+        if: ${{ !inputs.dev-no-chart-push }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          # the author of cr's index commit on gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # --commit: the release's tag hull-vidispine-addon-<version> points to the released commit,
+          # not to the default branch. --skip-existing: a rerun skips the release an earlier run created.
+          cr upload --git-repo hull-vidispine-addon --owner vidispine --commit "${GITHUB_SHA}" --skip-existing --token "${GITHUB_TOKEN}"
+          # cr writes the new index here before it copies it to gh-pages
+          mkdir -p .cr-index
+          # cr builds the new index on the local origin/gh-pages ref. Fetch it before every attempt:
+          # another release may have pushed to gh-pages in between.
+          for attempt in 1 2 3; do
+            git fetch --no-tags origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+            if cr index --git-repo hull-vidispine-addon --owner vidispine --charts-repo "${CHARTS_REPO}" --token "${GITHUB_TOKEN}" --push; then
+              break
+            fi
+            if [ "${attempt}" -eq 3 ]; then
+              exit 1
+            fi
+            echo "cr index attempt ${attempt}/3 failed, retrying from a freshly fetched gh-pages"
+            sleep 15
+          done
+          # pushes made with GITHUB_TOKEN do not start a GitHub Pages build
+          curl -SsfL -X POST -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pages/builds" > /dev/null
+          for attempt in $(seq 1 45); do
+            index="$(curl -SsfL "${CHARTS_REPO}/index.yaml" || true)"
+            if grep -qF "/hull-vidispine-addon-${VERSION}/hull-vidispine-addon-${VERSION}.tgz" <<< "${index}"; then
+              echo "-> ${CHARTS_REPO} serves hull-vidispine-addon ${VERSION}"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::${CHARTS_REPO}/index.yaml does not list hull-vidispine-addon ${VERSION} after 15 minutes"
+          exit 1

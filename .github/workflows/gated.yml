@@ -1,0 +1,55 @@
+# Tests pull requests into master and the release branches. The job "Gated" fails when a test job or
+# the image build fails, so it is the one check that branch protection needs to require.
+name: Gated
+
+on:
+  pull_request:
+    branches:
+      - master
+      - main
+      - release-*
+  workflow_dispatch:
+
+# a new push to a pull request cancels the tests of the previous one
+concurrency:
+  group: gated-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/test.yml
+    with:
+      helm-versions: '["3.19.0", "3.19.1", "3.19.2", "3.21.3", "4.0.0", "4.0.1", "4.2.3"]'
+
+  image:
+    name: Build the hull-integration image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Builds the image without pushing it, so Dockerfile changes (e.g. Renovate updates, which are
+      # merged automatically) are checked before the merge. release.yml builds and pushes it.
+      - name: Build the image (no push)
+        run: docker buildx build --file ./images/hull-integration/Dockerfile ./images/hull-integration
+
+  gated:
+    name: Gated
+    needs: [tests, image]
+    # always, also after failed or cancelled jobs: a required check that is skipped counts as passed
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the results
+        env:
+          TESTS: ${{ needs.tests.result }}
+          IMAGE: ${{ needs.image.result }}
+        run: |
+          echo "tests: ${TESTS}, image: ${IMAGE}"
+          [ "${TESTS}" = success ] && [ "${IMAGE}" = success ]

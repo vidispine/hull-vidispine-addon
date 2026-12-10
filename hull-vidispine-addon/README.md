@@ -1553,6 +1553,16 @@ Returns the size in whole MiB, rounded down. Kubernetes quantities with binary (
 
 
 
+# GitHub Actions Workflows
+
+The workflows in _.github/workflows_ replace the Azure DevOps pipelines described below. Until the switch, both run.
+
+- _gated.yml_ tests every pull request into _master_, _main_ and _release-*_: Gauge runs once per Helm version of its list, each as its own job, and the _hull-integration_ image is built without a push. The job _Gated_ fails when one of them fails, it is the check to require in the branch protection.
+- _release.yml_ is started by hand on the release branch: _Actions_ > _Release_ > _Run workflow_. It has the options of the release pipeline: _run-tests_, _dev-no-chart-push_, _provenance_ and _sbom_. It builds and pushes the image, then publishes the chart as a GitHub release and in the index on _gh-pages_, and waits until GitHub Pages serves it. It needs the environment _release_ with the secrets _VIDINET_REGISTRY_USERNAME_ and _VIDINET_REGISTRY_PASSWORD_ of an account that can push to _cr.vidinet.net/hull_.
+- _test.yml_ is the Gauge job that both call.
+
+Changes against the pipelines: the Python packages go into a virtual environment, Helm and chart-releaser are checked against their published checksums, and the tag of a GitHub release points to the released commit, not to the head of _master_.
+
 # Test Pipeline _azure-pipelines-gated.yml_
 
 *Note: This is not a full documentation, only a note on what I found and how to resolve some issues.*
