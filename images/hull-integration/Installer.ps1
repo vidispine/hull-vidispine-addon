@@ -493,6 +493,19 @@ Class Installer
     [PSCustomObject] $headers
   )
   {
+    return $this.InvokeWebRequest($url, $method, $jsonBody, $headers, @())
+  }
+
+  # Invoke-WebRequest as above. An answer with one of the $expectedErrorStatusCodes is an expected outcome:
+  # it is logged without an error and returns $null, without retrying.
+  hidden [PSCustomObject] InvokeWebRequest(
+    [string] $url,
+    [string] $method,
+    [string] $jsonBody,
+    [PSCustomObject] $headers,
+    [int[]] $expectedErrorStatusCodes
+  )
+  {
     $retryLimit = $this._config.config.debug.retriesForEntityRestCall
     $retryCount = 1
     $response = $null
@@ -518,6 +531,12 @@ Class Installer
       }
       catch
       {
+        $errorStatusCode = $_.Exception.Response.StatusCode.Value__
+        if ($null -ne $errorStatusCode -and $expectedErrorStatusCodes -contains $errorStatusCode)
+        {
+          $this.WriteLog("***** $($method.ToUpper()) to '$($url)' answered $($errorStatusCode), which is expected here")
+          return $null
+        }
 
         $this.LogInvokeWebRequestError($url, $method)
 
@@ -1196,9 +1215,15 @@ Class Installer
         if ($entity.noGet)
         {
           $this.WriteLog("**** Unclear if '$entityType' entry '$identifier' does exist due to 'noGet=true', DELETEing anyway since 'remove=true'")
-          $this.DeleteEntity($uriDelete, $identifier, $deleteQueryParams, $auth, $contentType, $headers)
-          $lastMethod = "DELETE"
-          $lastUri = $uriDelete
+          if ($this.DeleteEntityIfExists($uriDelete, $identifier, $deleteQueryParams, $auth, $contentType, $headers))
+          {
+            $lastMethod = "DELETE"
+            $lastUri = $uriDelete
+          }
+          else
+          {
+            $this.WriteLog("**** '$entityType' entry '$identifier' does not exist (DELETE answered 404), nothing was deleted")
+          }
         }
         else
         {
@@ -1298,6 +1323,14 @@ Class Installer
   {
     $url = $this.AppendQueryParamsToUri($deleteUrl, $deleteQueryParams, $identifier, $false)
     return $this.InvokeWebRequest($url, "DELETE", "", $headers)
+  }
+
+  # Delete an entity whose existence was not checked (noGet): a 404 answer means that it did not exist.
+  # Returns $true if the entity was deleted and $false if it did not exist.
+  hidden [bool] DeleteEntityIfExists([string] $deleteUrl, [string] $identifier, [PSCustomObject] $deleteQueryParams, [PSCustomObject] $auth, [string] $contentType, [PSCustomObject] $headers)
+  {
+    $url = $this.AppendQueryParamsToUri($deleteUrl, $deleteQueryParams, $identifier, $false)
+    return $null -ne $this.InvokeWebRequest($url, "DELETE", "", $headers, @(404))
   }
 
   # Check if Api response is valid
