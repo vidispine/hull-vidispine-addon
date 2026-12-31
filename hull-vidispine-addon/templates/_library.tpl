@@ -195,13 +195,14 @@ false
 {{- $endpointApplication := include "hull.vidispine.addon.library.get.endpoint.application" (dict "PARENT_CONTEXT" $parent "ENDPOINT" $endpointKey) }}
 {{- $endpoint := (index $parent.Values.hull.config.general.data.endpoints $endpointKey) }}
 {{- if (eq $endpointType "database") -}}
-  {{- $databasePort := -1 }}
+  {{- $databasePort := "" }}
   {{- $databaseHost := (regexSplit "," $endpoint.uri.address -1) | first | trim }}
   {{- if (contains "," $endpoint.uri.address) }}
     {{- $databasePort = (regexSplit "," $endpoint.uri.address -1) | last | trim -}}
-  {{- else -}}
+  {{- end -}}
+  {{- if (eq $databasePort "") -}}
     {{- if (eq $endpointApplication "postgres") -}}
-      {{- $databasePort = 4532 }}
+      {{- $databasePort = 5432 }}
     {{- else -}}
       {{- $databasePort = 1433 }}
     {{- end -}}
@@ -235,7 +236,7 @@ false
       {{- if (ne $timeout "") -}}
       {{- printf "%s" $timeout -}}
       {{- else -}}
-      {{- printf "%s" 60 -}}
+      {{- printf "%d" 60 -}}
       {{- end -}}
     {{- end -}}
     {{- if (eq $endpointApplication "postgres") -}}
@@ -306,7 +307,7 @@ false
 {{ range $authType, $authValue := (index $parent.Values.hull.config.general.data.endpoints $endpointKey).auth }}
 {{ range $entryKey, $entryValue := $authValue }}
 {{ regexReplaceAll "-" ((printf "AUTH_%s_%s_%s" $authType $endpointInput $entryKey) | upper) "_" }}:
-  inline: {{ default nil $entryValue }}
+  inline: {{ default nil $entryValue | quote }}
 {{ end }}
 {{ end }}
 {{ end }}
@@ -314,36 +315,36 @@ false
 {{ range $k, $v := $parent.Values.hull.config.specific.components }}
 {{ if (hasKey $v "auth") }}
 {{ regexReplaceAll "-" ((printf "CLIENT_%s_ID" $k) | upper) "_" }}:
-  inline: {{ $v.auth.clientId }}
+  inline: {{ $v.auth.clientId | quote }}
 {{ regexReplaceAll "-" ((printf "CLIENT_%s_SECRET" $k) | upper) "_" }}:
-  inline: {{ $v.auth.clientSecret }}
+  inline: {{ $v.auth.clientSecret | quote }}
 {{ end }}
 {{ end }}
 {{ if (ne "" (dig "authservice" "auth" "token" "installationClientId" "" $parent.Values.hull.config.general.data.endpoints)) }}
 CLIENT_AUTHSERVICE_INSTALLATION_ID:
-  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.authservice.auth.token.installationClientId }}
+  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.authservice.auth.token.installationClientId | quote }}
 {{ end }}
 {{ if (ne "" (dig "authservice" "auth" "token" "installationClientSecret" "" $parent.Values.hull.config.general.data.endpoints)) }}
 CLIENT_AUTHSERVICE_INSTALLATION_SECRET:
-  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.authservice.auth.token.installationClientSecret }}
+  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.authservice.auth.token.installationClientSecret | quote }}
 {{ end }}
 {{ if (ne "" (dig "configportal" "auth" "token" "installationClientId" "" $parent.Values.hull.config.general.data.endpoints)) }}
 CLIENT_CONFIGPORTAL_INSTALLATION_ID:
-  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.configportal.auth.token.installationClientId }}
+  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.configportal.auth.token.installationClientId | quote }}
 {{ end }}
 {{ if (ne "" (dig "configportal" "auth" "token" "installationClientSecret" "" $parent.Values.hull.config.general.data.endpoints)) }}
 CLIENT_CONFIGPORTAL_INSTALLATION_SECRET:
-  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.configportal.auth.token.installationClientSecret }}
+  inline: {{ default "" $parent.Values.hull.config.general.data.endpoints.configportal.auth.token.installationClientSecret | quote }}
 {{ end }}
 {{ if (gt (len (keys (dig "registry" dict $parent.Values.hull.objects))) 1) }}
 {{ range $name, $spec := $parent.Values.hull.objects.registry }}
 {{ if (ne $name "_HULL_OBJECT_TYPE_DEFAULT_") }}
 OCI_REGISTRY_SERVER:
-  inline: {{ $spec.server }}
+  inline: {{ $spec.server | quote }}
 OCI_REGISTRY_USERNAME:
-  inline: {{ $spec.username }}
+  inline: {{ $spec.username | quote }}
 OCI_REGISTRY_PASSWORD:
-  inline: {{ $spec.password }}
+  inline: {{ $spec.password | quote }}
 {{ end }}
 {{ end }}
 {{ end }}
@@ -396,7 +397,7 @@ OCI_REGISTRY_PASSWORD:
 {{ if (hasSuffix ".yaml" $fileKey) }}
   inline: {{ $fileContent | toYaml | quote }}
 {{ else }}
-  inline: {{ $fileContent }}
+  inline: {{ $fileContent | quote }}
 {{ end }}
 {{ end }}
 {{ end }}
@@ -422,34 +423,31 @@ OCI_REGISTRY_PASSWORD:
 {{ else }}
 {{ $databaseKey = include "hull.vidispine.addon.library.get.endpoint.key" (dict "PARENT_CONTEXT" $parent "TYPE" "database") }}
 {{ end }}
-{{ $databaseUsernamesPostfix := include "hull.vidispine.addon.library.get.endpoint.info" (dict "PARENT_CONTEXT" $parent "TYPE" "database" "INFO" "usernamesPostfix" "ENDPOINT" $databaseKey) }}
 {{- $endpointApplication := include "hull.vidispine.addon.library.get.endpoint.application" (dict "PARENT_CONTEXT" $parent "ENDPOINT" $databaseKey) }}
 {{ if (eq "mssql" $endpointApplication) }}
 AUTH_BASIC_DATABASE_NAME:
-  inline: {{ dig "name" "" (index $parent.Values.hull.config.specific.components $component).database }}
+  inline: {{ dig "name" "" (index $parent.Values.hull.config.specific.components $component).database | quote }}
 AUTH_BASIC_DATABASE_USERNAME:
-  inline: {{ dig "username" "" (index $parent.Values.hull.config.specific.components $component).database }}
-    {{ $databaseUsernamesPostfix }}
+  inline: {{ dig "username" "" (index $parent.Values.hull.config.specific.components $component).database | quote }}
 {{ end }}
 {{ if (eq "postgres" $endpointApplication) }}
 AUTH_BASIC_DATABASE_NAME:
-  inline: {{ dig "name" "" (index $parent.Values.hull.config.specific.components $component).database | lower }}
+  inline: {{ dig "name" "" (index $parent.Values.hull.config.specific.components $component).database | lower | quote }}
 AUTH_BASIC_DATABASE_USERNAME:
-  inline: {{ dig "username" "" (index $parent.Values.hull.config.specific.components $component).database | lower }}
-    {{ $databaseUsernamesPostfix | lower }}
+  inline: {{ dig "username" "" (index $parent.Values.hull.config.specific.components $component).database | lower | quote }}
 {{ end }}
 AUTH_BASIC_DATABASE_PASSWORD:
-  inline: {{ dig "password" "" (index $parent.Values.hull.config.specific.components $component).database }}
+  inline: {{ dig "password" "" (index $parent.Values.hull.config.specific.components $component).database | quote }}
 database-connectionString:
 {{ if (hasKey (index $parent.Values.hull.config.specific.components $component).database "connectionString") }}
-  inline: {{ (index $parent.Values.hull.config.specific.components $component).database.connectionString }}
+  inline: {{ (index $parent.Values.hull.config.specific.components $component).database.connectionString | quote }}
 {{ else }}
-  inline: {{ include "hull.vidispine.addon.library.get.endpoint.info" (dict "PARENT_CONTEXT" $parent "TYPE" "database" "INFO" "connectionString" "COMPONENT" $component "KEY" $databaseKey) }}
+  inline: {{ include "hull.vidispine.addon.library.get.endpoint.info" (dict "PARENT_CONTEXT" $parent "TYPE" "database" "INFO" "connectionString" "COMPONENT" $component "KEY" $databaseKey) | quote }}
 {{ end }}
 {{ end }}
 {{ if (eq (include "hull.vidispine.addon.library.get.endpoint.uri.exists" (dict "PARENT_CONTEXT" $parent "KEY" "rabbitmq" "URI" "amq")) "true") }}
 rabbitmq-connectionString:
-  inline: {{ include "hull.vidispine.addon.library.get.endpoint.info" (dict "PARENT_CONTEXT" $parent "TYPE" "messagebus" "INFO" "connectionString" "COMPONENT" $component "KEY" "rabbitmq") }}
+  inline: {{ include "hull.vidispine.addon.library.get.endpoint.info" (dict "PARENT_CONTEXT" $parent "TYPE" "messagebus" "INFO" "connectionString" "COMPONENT" $component "KEY" "rabbitmq") | quote }}
 {{ end }}
 {{ end }}
 {{ end }}
